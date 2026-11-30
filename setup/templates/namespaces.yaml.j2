@@ -1,5 +1,5 @@
 # Assisted by Claude Opus
-{% set sizes = {'results': '50Gi', 'models': '100Gi', 'runner': '100Gi'} | combine(uat_setup.sizes | default({})) %}
+{% set sizes = {'results': '50Gi', 'models': '100Gi', 'runner': '250Gi'} | combine(uat_setup.sizes | default({})) %}
 {% set test_namespaces = [uat_namespace] + ([uat_peer_namespace] if uat_peer_namespace | default('') else []) %}
 {% set runner_ns = uat_runner.namespace | default('') if uat_runner is defined else '' %}
 {% set all_namespaces = test_namespaces + ([runner_ns] if runner_ns else []) %}
@@ -170,6 +170,14 @@ metadata:
   name: {{ uat_runner.serviceAccount }}
   namespace: {{ runner_ns }}
 ---
+# The scheduled Deployment runs as this account. It creates the runner pod,
+# but the runner pod still runs as the runner account above.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: uat-scheduler-sa
+  namespace: {{ runner_ns }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -215,6 +223,21 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+---
+# The scheduled Deployment only triggers a run: it creates the runner pod,
+# which clones the repository itself, and returns without waiting.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: uat-scheduler-role
+  namespace: {{ runner_ns }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -225,5 +248,19 @@ subjects: {{ _uat_subjects | to_json }}
 roleRef:
   kind: Role
   name: uat-runner-user-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: uat-scheduler-sa-binding
+  namespace: {{ runner_ns }}
+subjects:
+  - kind: ServiceAccount
+    name: uat-scheduler-sa
+    namespace: {{ runner_ns }}
+roleRef:
+  kind: Role
+  name: uat-scheduler-role
   apiGroup: rbac.authorization.k8s.io
 {% endif %}

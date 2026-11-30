@@ -72,11 +72,16 @@ if $admin; then
     echo "-a requires -p for an admin run (the admin runner pod); -a -F is allowed without -p" >&2
     exit 2
   fi
-  if ! oc auth can-i create pods -n uat-admin-runner >/dev/null 2>&1 ||
-     ! oc auth can-i create pods/exec -n uat-admin-runner >/dev/null 2>&1 ||
-     ! oc auth can-i get pods/log -n uat-admin-runner >/dev/null 2>&1; then
-    echo "-a needs the uat-harness group rights in uat-admin-runner (pods, pods/exec and pods/log)" >&2
-    exit 2
+  # The scheduled Deployment runs this command from a pod, where there is no
+  # oc client. Its service account makes the same calls the run makes, so a
+  # missing right fails there instead of in this friendly check.
+  if [ -z "${KUBERNETES_SERVICE_HOST:-}" ] || [ ! -f /var/run/secrets/kubernetes.io/serviceaccount/token ]; then
+    if ! oc auth can-i create pods -n uat-admin-runner >/dev/null 2>&1 ||
+       ! oc auth can-i create pods/exec -n uat-admin-runner >/dev/null 2>&1 ||
+       ! oc auth can-i get pods/log -n uat-admin-runner >/dev/null 2>&1; then
+      echo "-a needs the uat-harness group rights in uat-admin-runner (pods, pods/exec and pods/log)" >&2
+      exit 2
+    fi
   fi
 fi
 
@@ -86,6 +91,7 @@ if [ -n "$fetch" ]; then
 fi
 
 run_id="${run_id:-$(date -u +%Y%m%d_%H%M%S)}"
+run_id="${UAT_RUN_ID_PREFIX:-}${run_id}"
 run_dir="$runs_dir/$run_id"
 mkdir -p "$run_dir/meta"
 

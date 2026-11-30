@@ -38,6 +38,19 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 
 A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml tests/batches/<batch>.yml`, which is what an Ansible Automation Platform job template would run. `deploy.sh` adds the run id, the log file and the options above.
 
+### Scheduled runs
+
+`setup/schedule.sh` creates a Deployment in `uat-runner`, or in `uat-admin-runner` with `-a`. The Deployment runs the same `deploy.sh` command with `-p -k`, so it starts the runner pod and returns without waiting. Both pods clone the repository given with `-g` at the ref given with `-G`; the scheduler refreshes its checkout before every trigger. The first trigger is at the next whole interval after UTC midnight, or immediately with `-R`. Run ids from a scheduled Deployment start with `scheduled_`. Deploying a scheduler stops the previous one in that namespace and deletes its scheduled runner pods; `-S` does that without deploying.
+
+```bash
+./setup/schedule.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main -e 6h
+./setup/schedule.sh -a -c clusters/uat-admin.yml -b tests/batches/scheduled-compliance.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main -e 6h
+```
+
+Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-id>`, adding `-a` for an admin run. `oc logs -f deployment/uat-scheduled -n uat-runner` follows the triggers.
+
 ## How a run works
 
 1. **Start.** Creates `runs/<run-id>/`, records provenance (git commit and dirty state, tool versions, cluster and login), and deletes objects left in the test namespaces by earlier runs (anything labelled `app.kubernetes.io/managed-by=uat-harness`). Objects that are already being deleted are left alone. If harness pods from another run are still Pending or Running in those namespaces, the run stops instead of deleting them; `-- -e uat_preflight_force=true` deletes them anyway.
