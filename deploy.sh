@@ -11,7 +11,7 @@ runs/<run-id>/: metadata, step records, timesheet, pod logs, failure
 diagnostics, and the results copied back from the cluster.
 
 What to run:
-  -c FILE     cluster config (an inventory under clusters/), required
+  -c FILE     cluster config (an inventory under clusters/); required with -a
   -b FILE     batch playbook to run
   -t LIST     tests to run, comma-separated, e.g. fio,iperf3 (after the batch if both are given)
 
@@ -24,18 +24,19 @@ Options for every test in the run:
 Where to run:
   -r RUN_ID   run id (default: the UTC time, YYYYmmdd_HHMMSS)
   -p          run in a runner pod on the cluster instead of from this machine
-  -g URL      with -p: the runner pod clones this git repo instead of using the local files
+  -g URL      with -p or -a: the runner pod clones this git repo instead of using the local files
   -G REF      with -g: branch or tag to clone
-  -k          with -p: start the runner pod and return without waiting
+  -k          with -p or -a: start the runner pod and return without waiting
   -F RUN_ID   copy a finished runner-pod run back from the cluster (with -c)
+  -a          admin mode: requires -p for a run and -c; runner in uat-admin-runner, tests in uat-admin
   -h          show this help
 EOF
 }
 
 command_line="$0 $*"
 cluster="" batch="" tests="" mode="" policy="" nodes="" dry=false
-run_id="" in_pod=false repo="" ref="" detach=false fetch=""
-while getopts "c:b:t:m:f:n:dr:pg:G:kF:h" opt; do
+run_id="" in_pod=false repo="" ref="" detach=false fetch="" admin=false
+while getopts "c:b:t:m:f:n:dr:pag:G:kF:h" opt; do
   case "$opt" in
     c) cluster="$OPTARG" ;;
     b) batch="$OPTARG" ;;
@@ -46,6 +47,7 @@ while getopts "c:b:t:m:f:n:dr:pg:G:kF:h" opt; do
     d) dry=true ;;
     r) run_id="$OPTARG" ;;
     p) in_pod=true ;;
+    a) admin=true ;;
     g) repo="$OPTARG" ;;
     G) ref="$OPTARG" ;;
     k) detach=true ;;
@@ -64,6 +66,19 @@ cluster="$(realpath "$cluster")"
 [ -z "$batch" ] || batch="$(realpath "$batch")"
 cd "$(dirname "$(realpath "$0")")"
 [ -d collections/ansible_collections/kubernetes/core ] || { echo "collections missing; run ./build.sh first" >&2; exit 1; }
+
+if $admin; then
+  if [ -z "$fetch" ] && ! $in_pod; then
+    echo "-a requires -p for an admin run (the admin runner pod); -a -F is allowed without -p" >&2
+    exit 2
+  fi
+  if ! oc auth can-i create pods -n uat-admin-runner >/dev/null 2>&1 ||
+     ! oc auth can-i create pods/exec -n uat-admin-runner >/dev/null 2>&1 ||
+     ! oc auth can-i get pods/log -n uat-admin-runner >/dev/null 2>&1; then
+    echo "-a needs the uat-harness group rights in uat-admin-runner (pods, pods/exec and pods/log)" >&2
+    exit 2
+  fi
+fi
 
 runs_dir="${UAT_RUNS_DIR:-$PWD/runs}"
 if [ -n "$fetch" ]; then
@@ -118,6 +133,11 @@ v.update({"uat_runner_args": shlex.join(sys.argv[5:]), "uat_runner_repo": repo,
 json.dump(v, open(path, "w"), indent=2)
 PY
   export ANSIBLE_LOG_PATH="$run_dir/runner-ansible.log"
+  if $admin; then
+    exec ansible-playbook -i "$cluster" -e "@$vars" \
+      -e uat_runner_detach="$detach" -e uat_admin_run=true \
+      plugins/playbooks/runner.yml ${args[@]+"${args[@]}"}
+  fi
   exec ansible-playbook -i "$cluster" -e "@$vars" plugins/playbooks/runner.yml ${args[@]+"${args[@]}"}
 fi
 
