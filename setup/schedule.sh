@@ -307,6 +307,9 @@ manifest = {
                         "image": image,
                         "imagePullPolicy": "IfNotPresent",
                         "command": ["bash", "-c", script],
+                        "volumeMounts": [
+                            {"name": "src", "mountPath": "/src"},
+                        ],
                         "env": [
                             {"name": "REPO_URL", "value": repo},
                             {"name": "REPO_REF", "value": ref},
@@ -325,6 +328,9 @@ manifest = {
                             "capabilities": {"drop": ["ALL"]},
                         },
                     }
+                ],
+                "volumes": [
+                    {"name": "src", "emptyDir": {}},
                 ],
             },
         },
