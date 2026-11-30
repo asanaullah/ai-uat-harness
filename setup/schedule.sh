@@ -25,7 +25,7 @@ Options:
   -f POLICY   continue, skipTest or abort
   -n NODES    only these nodes, comma-separated
   -a          admin mode: uat-admin-runner, and -a in the command
-  -e EVERY    run interval: 6h (default), 30m, 1d, 3600s
+  -e EVERY    run interval: 24h (default), 6h, 30m, 3600s
   -g URL      git repository both pods clone (required, http or https)
   -G REF      branch, tag or commit both pods use (required)
   -i IMAGE    runner image (default: registry.access.redhat.com/ubi9/python-311:latest)
@@ -35,9 +35,9 @@ Options:
               scheduled runner pods
   -h          show this help
 
-The first run is at the next whole interval after UTC midnight. With -e 6h
-that is 00:00, 06:00, 12:00 or 18:00 UTC. The Deployment runs one trigger at a
-time and does not wait for the run itself.
+The first run is at the next whole interval after UTC midnight. With the
+default 24h that is 00:00 UTC. The Deployment runs one trigger at a time and
+does not wait for the run itself.
 EOF
 }
 
@@ -58,7 +58,7 @@ stop_scheduler() {
   echo "=== stopped $namespace/$name ==="
 }
 
-every=6h
+every=24h
 admin=false
 run_now=false
 stop=false
