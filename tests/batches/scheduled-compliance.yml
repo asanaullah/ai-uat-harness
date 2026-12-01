@@ -1,5 +1,0 @@
-# Assisted by Claude Opus
-# Kept for schedules that still point here. New schedules use
-# scheduled-compliance-spoke.yml or scheduled-compliance-hub.yml.
-- name: scheduled-compliance
-  ansible.builtin.import_playbook: scheduled-compliance-spoke.yml
