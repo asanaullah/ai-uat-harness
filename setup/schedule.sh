@@ -29,6 +29,7 @@ Options:
   -g URL      git repository both pods clone (required, http or https)
   -G REF      branch, tag or commit both pods use (required)
   -i IMAGE    runner image (default: registry.access.redhat.com/ubi9/python-311:latest)
+  -C CONTEXT  oc context for the target cluster (default: current context)
   -R          run once when the Deployment starts
   -p          accepted for familiarity; the scheduled command always uses -p
   -S          stop the scheduler in the target namespace and delete its
@@ -64,6 +65,7 @@ run_now=false
 stop=false
 repo=""
 ref=""
+context=""
 image="registry.access.redhat.com/ubi9/python-311:latest"
 cluster=""
 batch=""
@@ -72,7 +74,7 @@ mode=""
 policy=""
 nodes=""
 
-while getopts "c:b:t:m:f:n:ae:g:G:i:RpSh" opt; do
+while getopts "c:b:t:m:f:n:ae:g:G:i:C:RpSh" opt; do
   case "$opt" in
     c) cluster="$OPTARG" ;;
     b) batch="$OPTARG" ;;
@@ -85,6 +87,7 @@ while getopts "c:b:t:m:f:n:ae:g:G:i:RpSh" opt; do
     g) repo="$OPTARG" ;;
     G) ref="$OPTARG" ;;
     i) image="$OPTARG" ;;
+    C) context="$OPTARG" ;;
     R) run_now=true ;;
     p) ;;
     S) stop=true ;;
@@ -94,6 +97,14 @@ while getopts "c:b:t:m:f:n:ae:g:G:i:RpSh" opt; do
 done
 shift $((OPTIND - 1))
 ansible_args=("$@")
+
+if [ -n "$context" ]; then
+  command oc config get-contexts "$context" -o name >/dev/null 2>&1 ||
+    { echo "oc context not found: $context" >&2; exit 2; }
+  oc() { command oc --context "$context" "$@"; }
+else
+  oc() { command oc "$@"; }
+fi
 
 if $admin; then
   namespace=uat-admin-runner
@@ -354,12 +365,16 @@ else
   first="$(date -u -d "@$next_epoch" '+%Y-%m-%d %H:%M:%S UTC')"
 fi
 
+ctx_arg=""
+[ -z "$context" ] || ctx_arg="--context $(printf %q "$context") "
+
+[ -z "$context" ] || echo "Context:   $context"
 cat <<EOF
 
 Scheduled: $namespace/$name
 Command:   $command
 Every:     $every (${interval_seconds}s), first trigger $first
-Follow:    oc logs -f deployment/$name -n $namespace
+Follow:    oc ${ctx_arg}logs -f deployment/$name -n $namespace
 Fetch:     ./deploy.sh ${admin_arg}-c <cluster> -F scheduled_<run-id>
-Stop:      oc delete deployment $name -n $namespace
+Stop:      oc ${ctx_arg}delete deployment $name -n $namespace
 EOF

@@ -51,7 +51,7 @@ A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml t
   -g https://github.com/asanaullah/ai-uat-harness.git -G main
 ```
 
-The hub schedule needs a login to the management cluster, not the hosted workload cluster.
+The hub schedule needs a login to the management cluster, not the hosted workload cluster. Add `-C <context>` to target a context other than the current `oc` context; the fetch command uses the current context, so switch to the target context before fetching.
 
 Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-id>`, adding `-a` for an admin run. `oc logs -f deployment/uat-scheduled -n uat-runner` follows the triggers.
 
