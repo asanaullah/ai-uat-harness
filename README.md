@@ -45,9 +45,13 @@ A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml t
 ```bash
 ./setup/schedule.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml \
   -g https://github.com/asanaullah/ai-uat-harness.git -G main
-./setup/schedule.sh -a -c clusters/uat-admin.yml -b tests/batches/scheduled-compliance.yml \
+./setup/schedule.sh -a -c clusters/uat-admin.yml -b tests/batches/scheduled-compliance-spoke.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+./setup/schedule.sh -a -c clusters/uat-admin-hub.yml -b tests/batches/scheduled-compliance-hub.yml \
   -g https://github.com/asanaullah/ai-uat-harness.git -G main
 ```
+
+The hub schedule needs a login to the management cluster, not the hosted workload cluster.
 
 Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-id>`, adding `-a` for an admin run. `oc logs -f deployment/uat-scheduled -n uat-runner` follows the triggers.
 

@@ -1,14 +1,5 @@
 # Assisted by Claude Opus
-# The admin daily run. The checks are read-only, and the TLS and FIPS tests
-# only make pods of their own.
-- name: compliance-admin
-  ansible.builtin.import_playbook: ../compliance-admin.yml
-
-- name: tls-traffic
-  ansible.builtin.import_playbook: ../tls-traffic.yml
-
-- name: fips-image
-  ansible.builtin.import_playbook: ../fips-image.yml
-
-- name: Finish
-  ansible.builtin.import_playbook: ../../plugins/playbooks/finish.yml
+# Kept for schedules that still point here. New schedules use
+# scheduled-compliance-spoke.yml or scheduled-compliance-hub.yml.
+- name: scheduled-compliance
+  ansible.builtin.import_playbook: scheduled-compliance-spoke.yml
