@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assisted by Claude Opus
+# Assisted by Claude Code
 set -euo pipefail
 
 usage() {
