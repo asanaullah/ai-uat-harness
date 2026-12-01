@@ -34,7 +34,7 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 ./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml -p   # from a runner pod
 ```
 
-`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`.
+`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`. `-C <context>` targets another `oc` context and passes the same name to Ansible as `K8S_AUTH_CONTEXT`.
 
 A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml tests/batches/<batch>.yml`, which is what an Ansible Automation Platform job template would run. `deploy.sh` adds the run id, the log file and the options above.
 
