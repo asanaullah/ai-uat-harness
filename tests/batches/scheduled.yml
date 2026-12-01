@@ -13,6 +13,11 @@
 - name: iperf3
   ansible.builtin.import_playbook: ../iperf3.yml
 
+- name: fio
+  ansible.builtin.import_playbook: ../fio.yml
+  vars:
+    uat_mode: serial
+
 - name: ping
   ansible.builtin.import_playbook: ../ping.yml
 
@@ -21,6 +26,9 @@
 
 - name: rwx
   ansible.builtin.import_playbook: ../rwx.yml
+
+- name: negative
+  ansible.builtin.import_playbook: ../negative.yml
 
 - name: iperf3-virt
   ansible.builtin.import_playbook: ../iperf3-virt.yml
