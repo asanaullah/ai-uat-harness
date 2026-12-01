@@ -34,9 +34,26 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 ./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml -p   # from a runner pod
 ```
 
-`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`.
+`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`. `-C <context>` targets another `oc` context and passes the same name to Ansible as `K8S_AUTH_CONTEXT`.
 
 A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml tests/batches/<batch>.yml`, which is what an Ansible Automation Platform job template would run. `deploy.sh` adds the run id, the log file and the options above.
+
+### Scheduled runs
+
+`setup/schedule.sh` creates a Deployment in `uat-runner`, or in `uat-admin-runner` with `-a`. The Deployment runs the same `deploy.sh` command with `-p -k`, so it starts the runner pod and returns without waiting. Both pods clone the repository given with `-g` at the ref given with `-G`; the scheduler refreshes its checkout before every trigger. The first trigger is at the next whole interval after UTC midnight, or immediately with `-R`. Run ids from a scheduled Deployment start with `scheduled_`. Deploying a scheduler stops the previous one in that namespace and deletes its scheduled runner pods; `-S` does that without deploying.
+
+```bash
+./setup/schedule.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+./setup/schedule.sh -a -c clusters/uat-admin.yml -b tests/batches/scheduled-compliance-spoke.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+./setup/schedule.sh -a -c clusters/uat-admin-hub.yml -b tests/batches/scheduled-compliance-hub.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+```
+
+The hub schedule needs a login to the management cluster, not the hosted workload cluster. Add `-C <context>` to target a context other than the current `oc` context; the fetch command uses the current context, so switch to the target context before fetching.
+
+Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-id>`, adding `-a` for an admin run. `oc logs -f deployment/uat-scheduled -n uat-runner` follows the triggers.
 
 ## How a run works
 

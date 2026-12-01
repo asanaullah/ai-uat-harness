@@ -1,5 +1,6 @@
 # Assisted by Claude Opus
 uat_managed_by: uat-harness
+uat_k8s_context: "{{ lookup('env', 'UAT_K8S_CONTEXT') | default('', true) }}"
 uat_node_selector_key: kubernetes.io/hostname
 uat_tolerations:
   - key: nvidia.com/gpu.product

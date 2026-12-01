@@ -17,7 +17,7 @@
     that: >-
       _uat_runner_now.resources | length == 0
       or (_uat_runner_now.resources | first).status.phase | default('') in ['Succeeded', 'Failed']
-    fail_msg: "Run {{ uat_run_id }} is still running; follow it with: oc logs -f {{ _uat_runner_pod }} -n {{ uat_runner.namespace }}"
+    fail_msg: "Run {{ uat_run_id }} is still running; follow it with: oc{{ (' --context ' ~ uat_k8s_context) if uat_k8s_context | length > 0 else '' }} logs -f {{ _uat_runner_pod }} -n {{ uat_runner.namespace }}"
     quiet: true
 
 - name: Copy the run back from the runner PVC

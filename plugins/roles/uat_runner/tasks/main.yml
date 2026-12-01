@@ -129,8 +129,8 @@
   ansible.builtin.debug:
     msg:
       - "Runner pod {{ uat_runner.namespace }}/{{ _uat_runner_pod }} started for run {{ uat_run_id }}."
-      - "Follow it with: oc logs -f {{ _uat_runner_pod }} -n {{ uat_runner.namespace }}"
-      - "Copy it back later with: ./deploy.sh {{ '-a -c <admin cluster file>' if uat_admin_run | default(false) | bool else '-c <cluster>' }} -F {{ uat_run_id }}"
+      - "Follow it with: oc{{ (' --context ' ~ uat_k8s_context) if uat_k8s_context | length > 0 else '' }} logs -f {{ _uat_runner_pod }} -n {{ uat_runner.namespace }}"
+      - "Copy it back later with: ./deploy.sh {{ '-a -c <admin cluster file>' if uat_admin_run | default(false) | bool else '-c <cluster>' }}{{ (' -C ' ~ uat_k8s_context) if uat_k8s_context | length > 0 else '' }} -F {{ uat_run_id }}"
 
 - name: Wait for the runner and copy the run back
   when: not (uat_runner_detach | default(false) | bool)

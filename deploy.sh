@@ -29,14 +29,15 @@ Where to run:
   -k          with -p or -a: start the runner pod and return without waiting
   -F RUN_ID   copy a finished runner-pod run back from the cluster (with -c)
   -a          admin mode: requires -p for a run and -c; runner in uat-admin-runner, tests in uat-admin
+  -C CONTEXT  target this oc context and Kubernetes auth context (default: current context)
   -h          show this help
 EOF
 }
 
 command_line="$0 $*"
 cluster="" batch="" tests="" mode="" policy="" nodes="" dry=false
-run_id="" in_pod=false repo="" ref="" detach=false fetch="" admin=false
-while getopts "c:b:t:m:f:n:dr:pag:G:kF:h" opt; do
+run_id="" in_pod=false repo="" ref="" detach=false fetch="" admin=false context=""
+while getopts "c:b:t:m:f:n:dr:pag:G:kF:C:h" opt; do
   case "$opt" in
     c) cluster="$OPTARG" ;;
     b) batch="$OPTARG" ;;
@@ -52,6 +53,7 @@ while getopts "c:b:t:m:f:n:dr:pag:G:kF:h" opt; do
     G) ref="$OPTARG" ;;
     k) detach=true ;;
     F) fetch="$OPTARG" ;;
+    C) context="$OPTARG" ;;
     h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -59,6 +61,16 @@ done
 shift $((OPTIND - 1))
 
 args=("$@")
+if [ -n "$context" ]; then
+  command oc config get-contexts "$context" -o name >/dev/null 2>&1 ||
+    { echo "oc context not found: $context" >&2; exit 2; }
+  export K8S_AUTH_CONTEXT="$context"
+  export UAT_K8S_CONTEXT="$context"
+  oc() { command oc --context "$context" "$@"; }
+else
+  oc() { command oc "$@"; }
+fi
+
 [ -n "$cluster" ] || { echo "-c is required" >&2; usage >&2; exit 2; }
 [ -f "$cluster" ] || { echo "cluster config not found: $cluster" >&2; exit 2; }
 [ -z "$batch" ] || [ -f "$batch" ] || { echo "batch not found: $batch" >&2; exit 2; }
@@ -72,11 +84,16 @@ if $admin; then
     echo "-a requires -p for an admin run (the admin runner pod); -a -F is allowed without -p" >&2
     exit 2
   fi
-  if ! oc auth can-i create pods -n uat-admin-runner >/dev/null 2>&1 ||
-     ! oc auth can-i create pods/exec -n uat-admin-runner >/dev/null 2>&1 ||
-     ! oc auth can-i get pods/log -n uat-admin-runner >/dev/null 2>&1; then
-    echo "-a needs the uat-harness group rights in uat-admin-runner (pods, pods/exec and pods/log)" >&2
-    exit 2
+  # The scheduled Deployment runs this command from a pod, where there is no
+  # oc client. Its service account makes the same calls the run makes, so a
+  # missing right fails there instead of in this friendly check.
+  if [ -z "${KUBERNETES_SERVICE_HOST:-}" ] || [ ! -f /var/run/secrets/kubernetes.io/serviceaccount/token ]; then
+    if ! oc auth can-i create pods -n uat-admin-runner >/dev/null 2>&1 ||
+       ! oc auth can-i create pods/exec -n uat-admin-runner >/dev/null 2>&1 ||
+       ! oc auth can-i get pods/log -n uat-admin-runner >/dev/null 2>&1; then
+      echo "-a needs the uat-harness group rights in uat-admin-runner (pods, pods/exec and pods/log)" >&2
+      exit 2
+    fi
   fi
 fi
 
@@ -86,6 +103,7 @@ if [ -n "$fetch" ]; then
 fi
 
 run_id="${run_id:-$(date -u +%Y%m%d_%H%M%S)}"
+run_id="${UAT_RUN_ID_PREFIX:-}${run_id}"
 run_dir="$runs_dir/$run_id"
 mkdir -p "$run_dir/meta"
 

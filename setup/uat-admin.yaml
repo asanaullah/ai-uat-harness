@@ -143,12 +143,20 @@ spec:
   storageClassName: pure-fb-nfsv4
   resources:
     requests:
-      storage: 100Gi
+      storage: 250Gi
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: uat-admin-runner-sa
+  namespace: uat-admin-runner
+---
+# The scheduled Deployment runs as this account. It creates the admin runner
+# pod, but the runner pod still runs as uat-admin-runner-sa.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: uat-scheduler-sa
   namespace: uat-admin-runner
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -196,6 +204,21 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+---
+# The scheduled Deployment only triggers a run: it creates the admin runner
+# pod, which clones the repository itself, and returns without waiting.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: uat-scheduler-role
+  namespace: uat-admin-runner
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -209,6 +232,20 @@ subjects:
 roleRef:
   kind: Role
   name: uat-admin-runner-user-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: uat-admin-scheduler-sa-binding
+  namespace: uat-admin-runner
+subjects:
+  - kind: ServiceAccount
+    name: uat-scheduler-sa
+    namespace: uat-admin-runner
+roleRef:
+  kind: Role
+  name: uat-scheduler-role
   apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
