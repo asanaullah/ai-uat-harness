@@ -65,6 +65,7 @@ if [ -n "$context" ]; then
   command oc config get-contexts "$context" -o name >/dev/null 2>&1 ||
     { echo "oc context not found: $context" >&2; exit 2; }
   export K8S_AUTH_CONTEXT="$context"
+  export UAT_K8S_CONTEXT="$context"
   oc() { command oc --context "$context" "$@"; }
 else
   oc() { command oc "$@"; }
