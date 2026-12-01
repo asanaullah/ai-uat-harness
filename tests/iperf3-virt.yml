@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: ../plugins/playbooks/sequences.yml
   vars:
     uat_test: iperf3-virt
-    uat_modes: [node]
+    uat_modes: [node, serial]
 
 - name: iperf3-virt
   hosts: "{{ hostvars.localhost.uat_hosts | default('uat_none') }}"
