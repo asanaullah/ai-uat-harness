@@ -27,11 +27,12 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 ./build.sh                                     # collections, python check, syntax checks
 ./build.sh -c clusters/oac-dev-workload0.yml   # also compile the Go tests on the cluster
 
-./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/all-gpu.yml
 ./deploy.sh -c clusters/oac-dev-workload0.yml -t fio,iperf3
 ./deploy.sh -c clusters/oac-dev-workload0.yml -t iperf3 -m node -n moc-r4pcc02u05
 ./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/all.yml -d   # render only
-./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml -p   # from a runner pod
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml -p   # from a runner pod
 ```
 
 `./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`. `-C <context>` targets another `oc` context and passes the same name to Ansible as `K8S_AUTH_CONTEXT`.

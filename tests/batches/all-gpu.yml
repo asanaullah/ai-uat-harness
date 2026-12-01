@@ -1,0 +1,38 @@
+# Assisted by Claude Code
+# The user tests that need GPUs and are not in the scheduled batch. The
+# scheduled batch covers the non-GPU tests.
+- name: component
+  ansible.builtin.import_playbook: ../component.yml
+
+- name: dev-env
+  ansible.builtin.import_playbook: ../dev-env.yml
+
+- name: kserve
+  ansible.builtin.import_playbook: ../kserve.yml
+
+- name: inference-extended
+  ansible.builtin.import_playbook: ../inference-extended.yml
+
+- name: guidellm
+  ansible.builtin.import_playbook: ../guidellm.yml
+
+- name: inference-perf
+  ansible.builtin.import_playbook: ../inference-perf.yml
+
+- name: chunked-prefill
+  ansible.builtin.import_playbook: ../chunked-prefill.yml
+
+- name: llm-d-local
+  ansible.builtin.import_playbook: ../llm-d-local.yml
+
+- name: finetune-lora
+  ansible.builtin.import_playbook: ../finetune-lora.yml
+
+- name: peer-load-high
+  ansible.builtin.import_playbook: ../peer-load-high.yml
+
+- name: peer-load-low
+  ansible.builtin.import_playbook: ../peer-load-low.yml
+
+- name: Finish
+  ansible.builtin.import_playbook: ../../plugins/playbooks/finish.yml
