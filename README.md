@@ -7,7 +7,7 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 
 | Path | Contents |
 |---|---|
-| `tests/` | One playbook (`<test>.yml`) and one Ginkgo test (`<test>.go`) per test, and `batches/` with playbooks that run several tests in order. [`tests/README.md`](tests/README.md) describes each test. |
+| `tests/` | One playbook (`<test>.yml`) and one Ginkgo test (`<test>.go`) per test, an optional alert adapter (`<test>.py`), and `batches/` with playbooks that run several tests in order. [`tests/README.md`](tests/README.md) describes each test and the adapter contract. |
 | `clusters/` | One Ansible inventory per cluster: the nodes and their expected hardware, the test and peer namespaces, the PVCs, the runner settings and, for a cluster that oac-apps does not manage, the settings for `setup/namespaces.yml`. |
 | `plugins/` | The shared roles every test uses (`roles/`), the filters they need (`filter/`), and the plays that start a run, plan each test, finish a run and drive the runner pod (`playbooks/`). |
 | `setup/` | One-time cluster preparation: namespaces, PVCs and access (for clusters that oac-apps does not manage), model downloads, image pre-pulls. |
@@ -61,7 +61,7 @@ Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-
 1. **Start.** Creates `runs/<run-id>/`, records provenance (git commit and dirty state, tool versions, cluster and login), and deletes objects left in the test namespaces by earlier runs (anything labelled `app.kubernetes.io/managed-by=uat-harness`). Objects that are already being deleted are left alone. If harness pods from another run are still Pending or Running in those namespaces, the run stops instead of deleting them; `-- -e uat_preflight_force=true` deletes them anyway.
 2. **Build.** Each test builds its own Go binary when it is planned, so a run builds only its own tests. It is built in each namespace where one of its steps runs the binary (a step with `labelFilter`): `uat-project` for every test today, and `uat-peer` too for ping. The first test that needs a namespace starts a builder pod there, which stays up for the rest of the run and is deleted by the finish play. The builder compiles `tests/<test>.go` onto the namespace's PVC under `<basePath>/builds/<test>/<hash>/`. The hash covers the Go source, the Ginkgo version and the builder image (plus the cluster spec for tests that embed it), so an unchanged test is not rebuilt. A test that does not compile is recorded as failed and none of its pods start; the other tests still run, unless its policy is `abort`.
 3. **Tests.** For each test, a planning play numbers the test, picks its mode and nodes, and adds one in-memory Ansible host per sequence. The test's play then runs once per sequence: in parallel for `node` mode, one at a time for `serial` and `pairs`.
-4. **Finish.** A collector pod in each namespace aggregates the JUnit reports into `report/summary.json` and packs the run's results, which are copied back and unpacked under `runs/<run-id>/results/`. The step records are merged into `steps.json`, `timesheet.csv` and `summary.txt`, and the run fails (non-zero exit) when any step failed, timed out or errored, or a JUnit report has failures.
+4. **Finish.** A collector pod in each namespace aggregates the JUnit reports into `report/summary.json` and packs the run's results, which are copied back and unpacked under `runs/<run-id>/results/`. The step records are merged into `steps.json`, `timesheet.csv` and `summary.txt`, and the run fails (non-zero exit) when any step failed, timed out or errored, or a JUnit report has failures. For a scheduled run, an analysis pass then compares each test that has an adapter with the two previous runs containing that test and writes `analysis.txt` and `analysis.json`. The findings are alerts only; they do not change the run status.
 
 ### Modes
 
@@ -81,6 +81,10 @@ Set per test with `uat_on_failure` (or `-f` for the whole run):
 - `continue`: a failed step is recorded and the remaining steps still run.
 - `skipTest`: the rest of that sequence is skipped; teardown still runs; other sequences and tests carry on.
 - `abort`: like `skipTest`, then every later test is skipped and recorded as skipped. Collection and the summary still run.
+
+### Alerts
+
+A test can have an alert adapter in `tests/<test>.py`. For a scheduled run, `analyze.py` loads the adapter after the summary and compares the test with the two most recent earlier runs that contain it. The adapter reads that test's JUnit reports, artifacts and logs and returns findings at four levels: `failure`, `warning`, `info` and `pass`. The adapter decides the level. `failure` means immediate action, `warning` needs attention, `info` is something to watch, and `pass` is working as intended. A test without an adapter is skipped in the alert report. The findings do not change the run's status or exit code; `summary.txt` and the final status stay as they are.
 
 ## What a run records
 
@@ -102,6 +106,7 @@ runs/<run-id>/
   meta/streams/          the log streamer's heartbeat, a .done file per finished container log, and summary.json
   results/<project|peer>/  the results directory copied back from each PVC, with report/summary.json
   steps.json, timesheet.csv, summary.txt
+  analysis.json, analysis.txt   the alert findings and the metrics behind them (scheduled runs)
 ```
 
 Pod logs are streamed while the run goes, by one process per run (`plugins/roles/uat_run/files/pod_logs.py`). It follows every container of every pod the run creates, and of the pods those objects make, and writes each log byte for byte as it arrives. A dropped stream is resumed without repeating lines, and a restarted container is appended after a `--- <container> restarted ---` line. Each step starts the streamer if it is not running, and waits for a finished pod's logs to be complete before deleting it; the step record says whether they were (`logs_complete`). The finish play stops the streamer.
