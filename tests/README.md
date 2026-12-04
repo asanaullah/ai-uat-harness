@@ -90,7 +90,7 @@ def analyze(ctx):
     }
 ```
 
-`ctx` has `test`, `current` and `prior`. Each run has `id`, `dir`, `meta`, `cluster`, `tests`, `test_records`, `steps`, `all_steps`, `results` and `logs`. `results` and `logs` map a step's directory name to its path. The severities are `failure`, `warning`, `info` and `pass`. The adapter decides the severity and the threshold. A test without an adapter is skipped. An adapter that raises is reported as a warning and does not stop the other adapters. The findings do not change the run's status or `summary.txt`.
+`ctx` has `test`, `current` and `prior`. Each run has `id`, `dir`, `meta`, `cluster`, `tests`, `test_records`, `steps`, `all_steps`, `results` and `logs`. `results` and `logs` map a step's directory name to its path. The severities are `failure`, `warning`, `info` and `pass`. The adapter decides the severity and the threshold. A test without an adapter is skipped. An adapter that raises is reported as a warning and does not stop the other adapters. The findings do not change the run's status or `summary.txt`. The adapter for each test is listed in [ALERTS.md](ALERTS.md).
 
 ## Test Dimensions
 

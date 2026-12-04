@@ -84,7 +84,7 @@ Set per test with `uat_on_failure` (or `-f` for the whole run):
 
 ### Alerts
 
-A test can have an alert adapter in `tests/<test>.py`. For a scheduled run, `analyze.py` loads the adapter after the summary and compares the test with the two most recent earlier runs that contain it. The adapter reads that test's JUnit reports, artifacts and logs and returns findings at four levels: `failure`, `warning`, `info` and `pass`. The adapter decides the level. `failure` means immediate action, `warning` needs attention, `info` is something to watch, and `pass` is working as intended. A test without an adapter is skipped in the alert report. The findings do not change the run's status or exit code; `summary.txt` and the final status stay as they are.
+A test can have an alert adapter in `tests/<test>.py`. For a scheduled run, `analyze.py` loads the adapter after the summary and compares the test with the two most recent earlier runs that contain it. The adapter reads that test's JUnit reports, artifacts and logs and returns findings at four levels: `failure`, `warning`, `info` and `pass`. The adapter decides the level. `failure` means immediate action, `warning` needs attention, `info` is something to watch, and `pass` is working as intended. A test without an adapter is skipped in the alert report. The findings do not change the run's status or exit code; `summary.txt` and the final status stay as they are. The adapter for each test is listed in [`tests/ALERTS.md`](tests/ALERTS.md).
 
 ## What a run records
 
