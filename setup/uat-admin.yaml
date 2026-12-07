@@ -264,23 +264,23 @@ spec:
     - name: uat-admin-test-status
       rules:
         - alert: UatTestFailed
-          expr: uat_test_status{level="failure"} == 1
+          expr: uat_test_finding{level="failure"} == 1
           for: 5m
           labels:
             severity: critical
             scope: admin
           annotations:
-            summary: "UAT test {{ $labels.test }} failed on {{ $labels.node }}"
-            description: "run {{ $labels.run }} on {{ $labels.cluster }}"
+            summary: "UAT test {{ $labels.test }} failed: {{ $labels.message }}"
+            description: "node {{ $labels.node }}, run {{ $labels.run }} on {{ $labels.cluster }}"
         - alert: UatTestWarning
-          expr: uat_test_status{level="warning"} == 1
+          expr: uat_test_finding{level="warning"} == 1
           for: 5m
           labels:
             severity: warning
             scope: admin
           annotations:
-            summary: "UAT test {{ $labels.test }} warned on {{ $labels.node }}"
-            description: "run {{ $labels.run }} on {{ $labels.cluster }}"
+            summary: "UAT test {{ $labels.test }} warned: {{ $labels.message }}"
+            description: "node {{ $labels.node }}, run {{ $labels.run }} on {{ $labels.cluster }}"
 ---
 apiVersion: v1
 kind: ServiceAccount
