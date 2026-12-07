@@ -6,14 +6,14 @@ Each test can have an adapter at `tests/<test>.py`. `analyze.py` runs the adapte
 | Test | What the adapter checks | Severity |
 |---|---|---|
 | chunked-prefill | Per node and stress entry, TTFT, TPOT, total and output throughput, request latency | Over 20% drift for TTFT, TPOT and latency, or 15% for throughput, from both previous runs is a warning. A failed step is a failure |
-| compliance-admin | - | - |
-| compliance-hub | - | - |
+| compliance-admin | Every control in the admin compliance run | A failed control is a failure. Skipped controls are info. A step with no failed controls is a pass |
+| compliance-hub | Every control in the hub compliance run | A failed control is a failure. Skipped controls are info. A step with no failed controls is a pass |
 | component | Per node, sanity checks (GPU count and model, CPU model and count, memory, NUMA, NVLink width and topology, PCIe width and generation) and ideal configuration (CUDA driver, power limit, persistence mode, kernel, hugepages, CPU frequency governor, idle driver and governor, C-states, transparent hugepages) | A sanity mismatch is a failure. An ideal mismatch is a warning. Skipped checks are info |
 | dev-env | - | - |
 | finetune-lora | - | - |
 | fio | Per node and sweep entry, throughput, IOPS, p50 and p99 latency | Over 20% drift from both previous runs is a warning. A changed rw, block size or job count is info. A failed step is a failure |
 | fio-virt | The same measurements through the VM disk | Over 20% drift from both previous runs is a warning. A changed rw, block size or job count is info. A failed step is a failure |
-| fips-image | - | - |
+| fips-image | check-payload over each configured image, or over the scanner control builds when no images are configured | A pull failure, a control build failure or a nonzero scan exit on a configured image is a failure. A clean scan is a pass. A control scan exit is not judged |
 | guidellm | Per node and load profile, mean and median throughput and latency | Over 15% throughput or 20% latency drift from both previous runs is a warning. A changed sweep command or server image is info. A failed step is a failure |
 | inference-extended | - | - |
 | inference-perf | Per node and load profile, TTFT, TPOT, total and output throughput, request latency | Over 20% drift for TTFT, TPOT and latency, or 15% for throughput, from both previous runs is a warning. A changed sweep command or server image is info. A failed step is a failure |
@@ -29,7 +29,7 @@ Each test can have an adapter at `tests/<test>.py`. `analyze.py` runs the adapte
 | platform-check | RBAC permissions, API groups and CRD registration | A failed check is a failure. A step with no failures is a pass |
 | platform-check-virt | Virtualization API groups and CRD registration | A failed check is a failure. A step with no failures is a pass |
 | rwx | A pod on a different node reads what the writer wrote on the RWX claim | A failed check is a failure. A step with no failures is a pass |
-| tls-traffic | - | - |
+| tls-traffic | Sequential, burst and storm handshakes against a throwaway etcd, and the burst rate | A failed handshake is a failure. Over 20% burst rate drift from both previous runs is a warning. A skipped run is info |
 | vm-evictability | A plain pod yields to eviction and the VM's launcher pod is protected | A failed check is a failure. QoS classes, disruption budgets and the refusal text are info |
 | vm-memory-overhead | The launcher reserves at least the guest memory at three guest sizes | A failed check is a failure. Over 10% overhead ratio drift from both previous runs is a warning |
 | vm-migration | A running VM moves to another node without rebooting | A failed check is a failure. Failed heartbeat reads are a warning. Over 20% migration or pause drift from both previous runs is a warning |
