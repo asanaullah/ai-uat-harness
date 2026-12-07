@@ -145,6 +145,143 @@ spec:
     requests:
       storage: 250Gi
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: uat-admin-pushgateway
+  namespace: uat-admin-runner
+  labels:
+    app.kubernetes.io/name: uat-admin-pushgateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: uat-admin-pushgateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: uat-admin-pushgateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pushgateway
+          image: quay.io/prometheus/pushgateway:v1.11.1
+          args:
+            - --web.listen-address=:9091
+            - --persistence.file=/data/pushgateway.data
+            - --persistence.interval=5m
+          ports:
+            - name: http
+              containerPort: 9091
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              subPath: pushgateway
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: uat-admin-runner-storage
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: uat-admin-pushgateway
+  namespace: uat-admin-runner
+  labels:
+    app.kubernetes.io/name: uat-admin-pushgateway
+spec:
+  selector:
+    app.kubernetes.io/name: uat-admin-pushgateway
+  ports:
+    - name: http
+      port: 9091
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-uwm-scrape
+  namespace: uat-admin-runner
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: uat-admin-pushgateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+      ports:
+        - protocol: TCP
+          port: 9091
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: uat-admin-pushgateway
+  namespace: uat-admin-runner
+  labels:
+    app.kubernetes.io/name: uat-admin-pushgateway
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: uat-admin-pushgateway
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: uat-admin-test-status
+  namespace: uat-admin-runner
+  annotations:
+    openshift.io/prometheus-rule-evaluation-scope: leaf-prometheus
+spec:
+  groups:
+    - name: uat-admin-test-status
+      rules:
+        - alert: UatTestFailed
+          expr: uat_test_status{level="failure"} == 1
+          for: 5m
+          labels:
+            severity: critical
+            scope: admin
+          annotations:
+            summary: "UAT test {{ $labels.test }} failed on {{ $labels.node }}"
+            description: "run {{ $labels.run }} on {{ $labels.cluster }}"
+        - alert: UatTestWarning
+          expr: uat_test_status{level="warning"} == 1
+          for: 5m
+          labels:
+            severity: warning
+            scope: admin
+          annotations:
+            summary: "UAT test {{ $labels.test }} warned on {{ $labels.node }}"
+            description: "run {{ $labels.run }} on {{ $labels.cluster }}"
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
