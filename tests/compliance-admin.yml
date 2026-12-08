@@ -22,7 +22,7 @@
       deviceResource: "{{ (uat_compliance | default({})).deviceResource | default('') }}"
       fipsRhcos: "{{ (uat_compliance | default({})).fipsRhcos | default('') }}"
       fipsProviderVersion: "{{ (uat_compliance | default({})).fipsProviderVersion | default('') }}"
-      networkPolicyExemptNS: "{{ (uat_compliance | default({})).networkPolicyExemptNS | default('^(default|kube-.*|openshift-.*)$') }}"
+      networkPolicyExemptNS: "{{ (uat_compliance | default({})).networkPolicyExemptNS | default('^(default|kube-.*|openshift|openshift-.*|uat-.*)$') }}"
       memclearRecord: "{{ (uat_compliance | default({})).memclearRecord | default({}) }}"
   tasks:
     - name: Start the sequence

@@ -125,7 +125,9 @@ var _ = BeforeSuite(func() {
 		err := json.Unmarshal([]byte(raw), &operatorFipsAccepted)
 		Expect(err).NotTo(HaveOccurred(), "parse OPERATOR_FIPS_ACCEPTED")
 	}
-	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift-.*)$`)
+	// Platform namespaces, and uat-*, which are the harness's own test
+	// namespaces rather than workloads on the cluster being checked.
+	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift|openshift-.*|uat-.*)$`)
 	networkPolicyExempt, err = regexp.Compile(exemptPattern)
 	Expect(err).NotTo(HaveOccurred(), "compile NETWORK_POLICY_EXEMPT_NS")
 	memclearRecord = map[string]string{}
@@ -299,7 +301,10 @@ func probeFailure(node string) (string, bool) {
 }
 
 func compileSCCPatterns() ([]*regexp.Regexp, error) {
-	patterns := []string{`^nvidia-`, `^kubevirt-controller$`}
+	// pipelines-scc comes with the OpenShift Pipelines operator: a copy of
+	// anyuid plus SETFCAP for image builds, bound to each namespace's
+	// pipeline ServiceAccount. Not privileged, no host access.
+	patterns := []string{`^nvidia-`, `^kubevirt-controller$`, `^pipelines-scc$`}
 	raw := os.Getenv("ALLOWED_SCC_PATTERNS")
 	if raw != "" && raw != "[]" {
 		var parsed []string
