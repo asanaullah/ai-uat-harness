@@ -1,4 +1,4 @@
-# Assisted by Claude Opus
+# Assisted by Claude Code
 #
 # Cluster: oac-prod-workload0 (api-external-oac-prod-workload0.hcp.oac.massopen.cloud)
 # GPU nodes: moc-r4pcc02u30, moc-r4pcc04u09, moc-r4pcc04u11 (3x 4-GPU H100 SXM)
@@ -13,8 +13,6 @@
 all:
   vars:
     uat_cluster_name: oac-prod-workload0
-    uat_compliance:
-      fipsEnabled: false
 
     uat_namespace: uat-project
     uat_storage:
