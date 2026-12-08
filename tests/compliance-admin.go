@@ -572,6 +572,35 @@ func nodeHasGPU(node *corev1.Node) bool {
 	return ok && capacity.Value() > 0
 }
 
+// gpuDefaultMode is the GPU mode of a node without a
+// nvidia.com/gpu.workload.config label: the ClusterPolicy's
+// sandboxWorkloads.defaultWorkload when sandbox workloads are on, else
+// container. A cluster can put every GPU node in vm-passthrough this way
+// and label none.
+func gpuDefaultMode(ctx context.Context) string {
+	gvr := schema.GroupVersionResource{Group: "nvidia.com", Version: "v1", Resource: "clusterpolicies"}
+	policies, err := dynamicClient.Resource(gvr).List(ctx, metav1.ListOptions{})
+	if err != nil || policies == nil || len(policies.Items) == 0 {
+		return "container"
+	}
+	enabled, _, _ := unstructured.NestedBool(policies.Items[0].Object, "spec", "sandboxWorkloads", "enabled")
+	if !enabled {
+		return "container"
+	}
+	if mode, _, _ := unstructured.NestedString(policies.Items[0].Object, "spec", "sandboxWorkloads", "defaultWorkload"); mode != "" {
+		return mode
+	}
+	return "container"
+}
+
+// gpuMode is a node's GPU mode: its label, else the cluster default.
+func gpuMode(node *corev1.Node, defaultMode string) string {
+	if mode := node.Labels["nvidia.com/gpu.workload.config"]; mode != "" {
+		return mode
+	}
+	return defaultMode
+}
+
 func gpuDeviceNames(spec map[string]interface{}) []string {
 	if spec == nil {
 		return nil
@@ -1895,6 +1924,7 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		nodes, err := clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		gpu := corev1.ResourceName("nvidia.com/gpu")
+		defaultMode := gpuDefaultMode(ctx)
 		var failures []string
 		found := false
 		for _, node := range nodes.Items {
@@ -1902,8 +1932,7 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 			if capacity.IsZero() {
 				continue
 			}
-			mode := node.Labels["nvidia.com/gpu.workload.config"]
-			if mode != "" && mode != "container" {
+			if gpuMode(&node, defaultMode) != "container" {
 				continue
 			}
 			found = true
@@ -1940,8 +1969,9 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		var failures []string
 		seen := map[string]bool{}
 		found := false
+		defaultMode := gpuDefaultMode(ctx)
 		for _, node := range nodes.Items {
-			if node.Labels["nvidia.com/gpu.workload.config"] != "vm-passthrough" {
+			if gpuMode(&node, defaultMode) != "vm-passthrough" {
 				continue
 			}
 			found = true
@@ -2346,8 +2376,9 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		nodes, err := clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		var passthrough []string
+		defaultMode := gpuDefaultMode(ctx)
 		for _, node := range nodes.Items {
-			if node.Labels["nvidia.com/gpu.workload.config"] == "vm-passthrough" {
+			if gpuMode(&node, defaultMode) == "vm-passthrough" {
 				passthrough = append(passthrough, node.Name)
 			}
 		}
@@ -2533,8 +2564,9 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		}
 
 		advertised := map[string][]string{}
+		defaultMode := gpuDefaultMode(ctx)
 		for _, node := range nodes.Items {
-			if node.Labels["nvidia.com/gpu.workload.config"] != "vm-passthrough" {
+			if gpuMode(&node, defaultMode) != "vm-passthrough" {
 				continue
 			}
 			for name, quantity := range node.Status.Allocatable {
@@ -2697,8 +2729,9 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		nodes, err := clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		var passthrough []corev1.Node
+		defaultMode := gpuDefaultMode(ctx)
 		for _, node := range nodes.Items {
-			if node.Labels["nvidia.com/gpu.workload.config"] == "vm-passthrough" {
+			if gpuMode(&node, defaultMode) == "vm-passthrough" {
 				passthrough = append(passthrough, node)
 			}
 		}
@@ -2856,9 +2889,10 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 				fmt.Printf("WARN no NodeFeature for GPU node %s\n", target)
 				break
 			}
-			elements, found, err := unstructured.NestedStringMap(feature.Object, "spec", "features", "attributes", "kernel", "config", "elements")
+			// NFD keeps it under one key with a dot in it, "kernel.config".
+			elements, found, err := unstructured.NestedStringMap(feature.Object, "spec", "features", "attributes", "kernel.config", "elements")
 			if err != nil || !found {
-				rawElements, rawFound, _ := unstructured.NestedMap(feature.Object, "spec", "features", "attributes", "kernel", "config", "elements")
+				rawElements, rawFound, _ := unstructured.NestedMap(feature.Object, "spec", "features", "attributes", "kernel.config", "elements")
 				if !rawFound {
 					fmt.Printf("WARN NodeFeature %s has no kernel config elements\n", target)
 					break
@@ -2911,6 +2945,9 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 				failures = append(failures, "ClusterPolicy sandboxWorkloads is disabled")
 			} else {
 				mode, _, _ := unstructured.NestedString(sandbox, "mode")
+				if mode == "" {
+					mode = "kubevirt" // the CRD's default
+				}
 				if mode != "kubevirt" {
 					fmt.Printf("WARN ClusterPolicy sandboxWorkloads mode=%q, expected kubevirt\n", mode)
 				} else {
