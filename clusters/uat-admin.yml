@@ -6,6 +6,7 @@ all:
   vars:
     uat_cluster_name: uat-admin
     uat_namespace: uat-admin
+    uat_pushgateway_url: "http://uat-admin-pushgateway.uat-admin-runner.svc:9091"
     uat_storage:
       pvc: uat-admin-storage
       basePath: uat/results

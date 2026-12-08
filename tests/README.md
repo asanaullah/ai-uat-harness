@@ -73,6 +73,25 @@ Namespace isolation and cross-tenant performance impact. Isolation tests verify 
 | [peer-load-high](#12-peer-load-high) | Inference performance under high cross-namespace GPU load |
 | [peer-load-low](#13-peer-load-low) | Inference performance under low cross-namespace GPU load |
 
+## Alert adapters
+
+A test can have an adapter at `tests/<test>.py`. `analyze.py` loads it after a scheduled run and passes the current run and the two most recent earlier runs that contain the test. The adapter reads that test's JUnit reports, artifacts and logs and returns findings and metrics:
+
+```python
+def analyze(ctx):
+    return {
+        "findings": [
+            {"severity": "warning", "message": "...", "node": "...", "step": "..."},
+        ],
+        "metrics": [
+            {"name": "bandwidth_gbps", "value": 9.6, "unit": "Gbps"},
+        ],
+        "uses_history": True,
+    }
+```
+
+`ctx` has `test`, `current` and `prior`. Each run has `id`, `dir`, `meta`, `cluster`, `tests`, `test_records`, `steps`, `all_steps`, `results` and `logs`. `results` and `logs` map a step's directory name to its path. The severities are `failure`, `warning`, `info` and `pass`. The adapter decides the severity and the threshold. A test without an adapter is skipped. An adapter that raises is reported as a warning and does not stop the other adapters. The findings do not change the run's status or `summary.txt`. The adapter for each test is listed in [ALERTS.md](ALERTS.md).
+
 ## Test Dimensions
 
 Every test sits somewhere on two dimensions:

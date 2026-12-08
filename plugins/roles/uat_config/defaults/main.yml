@@ -10,6 +10,7 @@ uat_tolerations:
 uat_builder_image: golang:1.26
 uat_ginkgo_version: v2.32.0
 uat_collector_image: python:3-slim
+uat_pushgateway_url: "http://uat-pushgateway.uat-runner.svc:9091"
 
 uat_build_timeout: 1800
 uat_collect_timeout: 600

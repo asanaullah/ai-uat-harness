@@ -43,9 +43,13 @@
       changed_when: false
       failed_when: false
 
+    - name: Analyze the run
+      ansible.builtin.include_tasks: analyze.yml
+      when: not uat_dry_run | bool
+
     - name: Show the summary
       ansible.builtin.debug:
-        msg: "{{ _uat_summary.stdout_lines + ['', 'Run directory: ' ~ uat_run_dir] }}"
+        msg: "{{ _uat_summary.stdout_lines + [''] + ((_uat_analysis | default({})).stdout_lines | default([])) + ['', 'Run directory: ' ~ uat_run_dir] }}"
 
     - name: Mark the run finished
       ansible.builtin.set_fact:
