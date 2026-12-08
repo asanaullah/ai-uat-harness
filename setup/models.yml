@@ -1,4 +1,4 @@
-# Assisted by Claude Opus
+# Assisted by Claude Code
 - name: Download the models onto the models PVCs
   hosts: localhost
   gather_facts: false
@@ -14,8 +14,8 @@
     uat_models_script: |
       set -eu
       export HOME=/tmp
-      pip install --user huggingface_hub
-      export PATH=$HOME/.local/bin:$PATH
+      pip install huggingface_hub
+      export PATH=/opt/app-root/bin:$PATH
       for model in {{ uat_models | join(' ') }}; do
         echo "--- Downloading $model ---"
         hf download "$model" --local-dir "/models/$model"
@@ -45,7 +45,7 @@
             restartPolicy: Never
             containers:
               - name: model-downloader
-                image: python:3.12-slim
+                image: "{{ uat_models_image }}"
                 command: [sh, -c, "{{ uat_models_script }}"]
                 volumeMounts:
                   - {name: models, mountPath: /models}

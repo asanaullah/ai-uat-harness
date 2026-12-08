@@ -10,6 +10,7 @@ uat_tolerations:
 uat_builder_image: registry.access.redhat.com/ubi9/go-toolset:1.26
 uat_ginkgo_version: v2.32.0
 uat_collector_image: registry.access.redhat.com/ubi9/python-311:latest
+uat_models_image: quay.io/fedora/python-312-minimal:latest
 uat_pushgateway_url: "http://uat-pushgateway.uat-runner.svc:9091"
 
 uat_build_timeout: 1800
