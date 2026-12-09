@@ -47,6 +47,14 @@
       ansible.builtin.include_tasks: analyze.yml
       when: not uat_dry_run | bool
 
+    - name: Clean the test namespaces
+      ansible.builtin.include_tasks: cleanup.yml
+      loop: "{{ uat_storages }}"
+      loop_control:
+        loop_var: uat_store
+        label: "{{ uat_store.namespace }}"
+      when: not uat_dry_run | bool
+
     - name: Show the summary
       ansible.builtin.debug:
         msg: "{{ _uat_summary.stdout_lines + [''] + ((_uat_analysis | default({})).stdout_lines | default([])) + ['', 'Run directory: ' ~ uat_run_dir] }}"

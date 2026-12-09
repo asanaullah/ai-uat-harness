@@ -1,0 +1,44 @@
+# Assisted by Claude Code
+# Remove everything a run can leave in its test namespaces. The scheduler and
+# runner live in their own namespaces and are never touched. PVCs, namespace
+# RBAC and Secrets stay: they are storage and configuration, not run output.
+- name: "List the objects left in {{ uat_store.namespace }}"
+  kubernetes.core.k8s_info:
+    api_version: "{{ item.api_version }}"
+    kind: "{{ item.kind }}"
+    namespace: "{{ uat_store.namespace }}"
+  loop: "{{ uat_cleanup_kinds | rejectattr('kind', 'equalto', 'Secret') | list }}"
+  loop_control:
+    label: "{{ item.kind }}"
+  register: _uat_cleanup_objects
+  failed_when: false
+
+- name: "Delete the objects left in {{ uat_store.namespace }}"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: "{{ item.0.item.api_version }}"
+    kind: "{{ item.0.item.kind }}"
+    namespace: "{{ uat_store.namespace }}"
+    name: "{{ item.1.metadata.name }}"
+    wait: true
+    wait_timeout: "{{ uat_delete_timeout }}"
+  loop: "{{ _uat_cleanup_objects.results | selectattr('resources', 'defined') | subelements('resources') }}"
+  loop_control:
+    label: "{{ item.0.item.kind }}/{{ item.1.metadata.name }}"
+  when:
+    - item.1.metadata.deletionTimestamp is not defined
+    - (item.1.metadata.labels | default({})).get('uat/role', '') not in ['runner', 'scheduler']
+    - not (item.1.metadata.name | default('') | regex_search('^(uat-runner-|uat-scheduled-)'))
+  failed_when: false
+  register: _uat_cleanup_deleted
+
+- name: "Record the cleanup in {{ uat_store.namespace }}"
+  ansible.builtin.copy:
+    dest: "{{ uat_run_dir }}/logs/cleanup-{{ uat_store.role }}.json"
+    mode: "0644"
+    content: >-
+      {%- set deleted = [] -%}
+      {%- for r in _uat_cleanup_deleted.results | default([]) if not r.skipped | default(false) -%}
+      {%- set _ = deleted.append(r.item.0.item.kind ~ '/' ~ r.item.1.metadata.name) -%}
+      {%- endfor -%}
+      {{ {'namespace': uat_store.namespace, 'deleted': deleted} | to_nice_json }}

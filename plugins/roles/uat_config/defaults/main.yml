@@ -32,8 +32,19 @@ uat_cleanup_kinds:
   - {api_version: v1, kind: Pod}
   - {api_version: v1, kind: Service}
   - {api_version: v1, kind: Secret}
+  - {api_version: apps/v1, kind: Deployment}
+  - {api_version: apps/v1, kind: StatefulSet}
+  - {api_version: apps/v1, kind: DaemonSet}
+  - {api_version: apps/v1, kind: ReplicaSet}
+  - {api_version: batch/v1, kind: Job}
+  - {api_version: batch/v1, kind: CronJob}
+  - {api_version: route.openshift.io/v1, kind: Route}
+  - {api_version: networking.k8s.io/v1, kind: Ingress}
+  - {api_version: policy/v1, kind: PodDisruptionBudget}
   - {api_version: monitoring.coreos.com/v1, kind: PodMonitor}
+  - {api_version: monitoring.coreos.com/v1, kind: ServiceMonitor}
   - {api_version: kubevirt.io/v1, kind: VirtualMachine}
+  - {api_version: kubevirt.io/v1, kind: VirtualMachineInstance}
   - {api_version: cdi.kubevirt.io/v1beta1, kind: DataVolume}
   - {api_version: kubevirt.io/v1, kind: VirtualMachineInstanceMigration}
   - {api_version: k8s.cni.cncf.io/v1, kind: NetworkAttachmentDefinition}
