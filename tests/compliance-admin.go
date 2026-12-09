@@ -131,8 +131,10 @@ var _ = BeforeSuite(func() {
 	// holds a hosted control plane on a hub, and <cluster>-<nodepool>-upgrade
 	// on a hosted cluster runs in-place NodePool upgrades and is empty
 	// between them. A default-deny layered on either belongs with HyperShift,
-	// and one on a live control plane's namespace can isolate it.
-	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift|openshift-.*|uat-.*|clusters-.*|.*-upgrade)$`)
+	// and one on a live control plane's namespace can isolate it. Require at
+	// least a <cluster>-<nodepool> prefix before -upgrade; not every namespace
+	// ending in -upgrade belongs to HyperShift.
+	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift|openshift-.*|uat-.*|clusters-.*|[a-z0-9]+(-[a-z0-9]+)+-upgrade)$`)
 	networkPolicyExempt, err = regexp.Compile(exemptPattern)
 	Expect(err).NotTo(HaveOccurred(), "compile NETWORK_POLICY_EXEMPT_NS")
 	memclearRecord = map[string]string{}
