@@ -18,6 +18,7 @@ all:
       allowedSCCPatterns:
         - '^nvidia-'
         - '^kubevirt-controller$'
+        - '^pipelines-scc$'
         - '^openshift-ai-'
         - '^rossoctl-'
       operatorFipsAccepted:
