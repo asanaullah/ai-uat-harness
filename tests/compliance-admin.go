@@ -125,9 +125,14 @@ var _ = BeforeSuite(func() {
 		err := json.Unmarshal([]byte(raw), &operatorFipsAccepted)
 		Expect(err).NotTo(HaveOccurred(), "parse OPERATOR_FIPS_ACCEPTED")
 	}
-	// Platform namespaces, and uat-*, which are the harness's own test
-	// namespaces rather than workloads on the cluster being checked.
-	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift|openshift-.*|uat-.*)$`)
+	// Platform namespaces; uat-*, which are the harness's own test
+	// namespaces rather than workloads on the cluster being checked; and
+	// two that HyperShift creates and reconciles itself. clusters-<name>
+	// holds a hosted control plane on a hub, and <cluster>-<nodepool>-upgrade
+	// on a hosted cluster runs in-place NodePool upgrades and is empty
+	// between them. A default-deny layered on either belongs with HyperShift,
+	// and one on a live control plane's namespace can isolate it.
+	exemptPattern := envOr("NETWORK_POLICY_EXEMPT_NS", `^(default|kube-.*|openshift|openshift-.*|uat-.*|clusters-.*|.*-upgrade)$`)
 	networkPolicyExempt, err = regexp.Compile(exemptPattern)
 	Expect(err).NotTo(HaveOccurred(), "compile NETWORK_POLICY_EXEMPT_NS")
 	memclearRecord = map[string]string{}
