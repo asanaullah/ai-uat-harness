@@ -1,5 +1,5 @@
 # Assisted by Claude Opus
-{% set sizes = {'results': '50Gi', 'models': '100Gi', 'runner': '100Gi'} | combine(uat_setup.sizes | default({})) %}
+{% set sizes = {'results': '50Gi', 'models': '100Gi', 'runner': '250Gi'} | combine(uat_setup.sizes | default({})) %}
 {% set test_namespaces = [uat_namespace] + ([uat_peer_namespace] if uat_peer_namespace | default('') else []) %}
 {% set runner_ns = uat_runner.namespace | default('') if uat_runner is defined else '' %}
 {% set all_namespaces = test_namespaces + ([runner_ns] if runner_ns else []) %}
@@ -164,10 +164,155 @@ roleRef:
 {% endfor %}
 {% if runner_ns %}
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: uat-pushgateway
+  namespace: {{ runner_ns }}
+  labels:
+    app.kubernetes.io/name: uat-pushgateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: uat-pushgateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: uat-pushgateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pushgateway
+          image: quay.io/prometheus/pushgateway:v1.11.1
+          args:
+            - --web.listen-address=:9091
+            - --persistence.file=/data/pushgateway.data
+            - --persistence.interval=5m
+          ports:
+            - name: http
+              containerPort: 9091
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              subPath: pushgateway
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ uat_runner.pvc }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: uat-pushgateway
+  namespace: {{ runner_ns }}
+  labels:
+    app.kubernetes.io/name: uat-pushgateway
+spec:
+  selector:
+    app.kubernetes.io/name: uat-pushgateway
+  ports:
+    - name: http
+      port: 9091
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-uwm-scrape
+  namespace: {{ runner_ns }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: uat-pushgateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+      ports:
+        - protocol: TCP
+          port: 9091
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: uat-pushgateway
+  namespace: {{ runner_ns }}
+  labels:
+    app.kubernetes.io/name: uat-pushgateway
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: uat-pushgateway
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: uat-test-status
+  namespace: {{ runner_ns }}
+  annotations:
+    openshift.io/prometheus-rule-evaluation-scope: leaf-prometheus
+spec:
+  groups:
+    - name: uat-test-status
+      rules:
+        - alert: UatTestFailed
+          expr: uat_test_finding{level="failure"} == 1
+          for: 5m
+          labels:
+            severity: critical
+            scope: runner
+          annotations:
+            summary: "UAT test {{ '{{ $labels.test }}' }} failed: {{ '{{ $labels.message }}' }}"
+            description: "node {{ '{{ $labels.node }}' }}, run {{ '{{ $labels.run }}' }} on {{ '{{ $labels.cluster }}' }}"
+        - alert: UatTestWarning
+          expr: uat_test_finding{level="warning"} == 1
+          for: 5m
+          labels:
+            severity: warning
+            scope: runner
+          annotations:
+            summary: "UAT test {{ '{{ $labels.test }}' }} warned: {{ '{{ $labels.message }}' }}"
+            description: "node {{ '{{ $labels.node }}' }}, run {{ '{{ $labels.run }}' }} on {{ '{{ $labels.cluster }}' }}"
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ uat_runner.serviceAccount }}
+  namespace: {{ runner_ns }}
+---
+# The scheduled Deployment runs as this account. It creates the runner pod,
+# but the runner pod still runs as the runner account above.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: uat-scheduler-sa
   namespace: {{ runner_ns }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -215,6 +360,21 @@ rules:
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "watch", "update", "patch", "delete"]
+---
+# The scheduled Deployment only triggers a run: it creates the runner pod,
+# which clones the repository itself, and returns without waiting.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: uat-scheduler-role
+  namespace: {{ runner_ns }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -225,5 +385,19 @@ subjects: {{ _uat_subjects | to_json }}
 roleRef:
   kind: Role
   name: uat-runner-user-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: uat-scheduler-sa-binding
+  namespace: {{ runner_ns }}
+subjects:
+  - kind: ServiceAccount
+    name: uat-scheduler-sa
+    namespace: {{ runner_ns }}
+roleRef:
+  kind: Role
+  name: uat-scheduler-role
   apiGroup: rbac.authorization.k8s.io
 {% endif %}

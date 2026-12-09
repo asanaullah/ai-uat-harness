@@ -1,14 +1,17 @@
-# Assisted by Claude Opus
+# Assisted by Claude Code
 uat_managed_by: uat-harness
+uat_k8s_context: "{{ lookup('env', 'UAT_K8S_CONTEXT') | default('', true) }}"
 uat_node_selector_key: kubernetes.io/hostname
 uat_tolerations:
   - key: nvidia.com/gpu.product
     operator: Exists
     effect: NoSchedule
 
-uat_builder_image: golang:1.26
+uat_builder_image: registry.access.redhat.com/ubi9/go-toolset:1.26
 uat_ginkgo_version: v2.32.0
-uat_collector_image: python:3-slim
+uat_collector_image: registry.access.redhat.com/ubi9/python-311:latest
+uat_models_image: quay.io/fedora/python-312-minimal:latest
+uat_pushgateway_url: "http://uat-pushgateway.uat-runner.svc:9091"
 
 uat_build_timeout: 1800
 uat_collect_timeout: 600

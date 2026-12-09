@@ -7,7 +7,7 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 
 | Path | Contents |
 |---|---|
-| `tests/` | One playbook (`<test>.yml`) and one Ginkgo test (`<test>.go`) per test, and `batches/` with playbooks that run several tests in order. [`tests/README.md`](tests/README.md) describes each test. |
+| `tests/` | One playbook (`<test>.yml`) and one Ginkgo test (`<test>.go`) per test, an optional alert adapter (`<test>.py`), and `batches/` with playbooks that run several tests in order. [`tests/README.md`](tests/README.md) describes each test and the adapter contract. |
 | `clusters/` | One Ansible inventory per cluster: the nodes and their expected hardware, the test and peer namespaces, the PVCs, the runner settings and, for a cluster that oac-apps does not manage, the settings for `setup/namespaces.yml`. |
 | `plugins/` | The shared roles every test uses (`roles/`), the filters they need (`filter/`), and the plays that start a run, plan each test, finish a run and drive the runner pod (`playbooks/`). |
 | `setup/` | One-time cluster preparation: namespaces, PVCs and access (for clusters that oac-apps does not manage), model downloads, image pre-pulls. |
@@ -27,23 +27,41 @@ Acceptance tests for AI platforms on OpenShift, written as Ansible playbooks. Ea
 ./build.sh                                     # collections, python check, syntax checks
 ./build.sh -c clusters/oac-dev-workload0.yml   # also compile the Go tests on the cluster
 
-./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/all-gpu.yml
 ./deploy.sh -c clusters/oac-dev-workload0.yml -t fio,iperf3
 ./deploy.sh -c clusters/oac-dev-workload0.yml -t iperf3 -m node -n moc-r4pcc02u05
 ./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/all.yml -d   # render only
-./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/no-gpu.yml -p   # from a runner pod
+./deploy.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml -p   # from a runner pod
 ```
 
-`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`.
+`./deploy.sh -h` lists every option. Anything after `--` is passed to `ansible-playbook`. `-C <context>` targets another `oc` context and passes the same name to Ansible as `K8S_AUTH_CONTEXT`.
 
 A batch can also be run with plain `ansible-playbook -i clusters/<cluster>.yml tests/batches/<batch>.yml`, which is what an Ansible Automation Platform job template would run. `deploy.sh` adds the run id, the log file and the options above.
+
+### Scheduled runs
+
+`setup/schedule.sh` creates a Deployment in `uat-runner`, or in `uat-admin-runner` with `-a`. The Deployment runs the same `deploy.sh` command with `-p -k`, so it starts the runner pod and returns without waiting. Both pods clone the repository given with `-g` at the ref given with `-G`; the scheduler refreshes its checkout before every trigger. The first trigger is at the next whole interval after UTC midnight, or immediately with `-R`. Run ids from a scheduled Deployment start with `scheduled_`. Deploying a scheduler stops the previous one in that namespace and deletes its scheduled runner pods; `-S` does that without deploying.
+
+```bash
+./setup/schedule.sh -c clusters/oac-dev-workload0.yml -b tests/batches/scheduled.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+./setup/schedule.sh -a -c clusters/uat-admin.yml -b tests/batches/scheduled-compliance-spoke.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+./setup/schedule.sh -a -c clusters/uat-admin-hub.yml -b tests/batches/scheduled-compliance-hub.yml \
+  -g https://github.com/asanaullah/ai-uat-harness.git -G main
+```
+
+The hub schedule needs a login to the management cluster, not the hosted workload cluster. Add `-C <context>` to target a context other than the current `oc` context; the fetch command uses the current context, so switch to the target context before fetching.
+
+Copy a finished run back later with `./deploy.sh -c <cluster> -F scheduled_<run-id>`, adding `-a` for an admin run. `oc logs -f deployment/uat-scheduled -n uat-runner` follows the triggers.
 
 ## How a run works
 
 1. **Start.** Creates `runs/<run-id>/`, records provenance (git commit and dirty state, tool versions, cluster and login), and deletes objects left in the test namespaces by earlier runs (anything labelled `app.kubernetes.io/managed-by=uat-harness`). Objects that are already being deleted are left alone. If harness pods from another run are still Pending or Running in those namespaces, the run stops instead of deleting them; `-- -e uat_preflight_force=true` deletes them anyway.
 2. **Build.** Each test builds its own Go binary when it is planned, so a run builds only its own tests. It is built in each namespace where one of its steps runs the binary (a step with `labelFilter`): `uat-project` for every test today, and `uat-peer` too for ping. The first test that needs a namespace starts a builder pod there, which stays up for the rest of the run and is deleted by the finish play. The builder compiles `tests/<test>.go` onto the namespace's PVC under `<basePath>/builds/<test>/<hash>/`. The hash covers the Go source, the Ginkgo version and the builder image (plus the cluster spec for tests that embed it), so an unchanged test is not rebuilt. A test that does not compile is recorded as failed and none of its pods start; the other tests still run, unless its policy is `abort`.
 3. **Tests.** For each test, a planning play numbers the test, picks its mode and nodes, and adds one in-memory Ansible host per sequence. The test's play then runs once per sequence: in parallel for `node` mode, one at a time for `serial` and `pairs`.
-4. **Finish.** A collector pod in each namespace aggregates the JUnit reports into `report/summary.json` and packs the run's results, which are copied back and unpacked under `runs/<run-id>/results/`. The step records are merged into `steps.json`, `timesheet.csv` and `summary.txt`, and the run fails (non-zero exit) when any step failed, timed out or errored, or a JUnit report has failures.
+4. **Finish.** A collector pod in each namespace aggregates the JUnit reports into `report/summary.json` and packs the run's results, which are copied back and unpacked under `runs/<run-id>/results/`. The step records are merged into `steps.json`, `timesheet.csv` and `summary.txt`, and the run fails (non-zero exit) when any step failed, timed out or errored, or a JUnit report has failures. For a scheduled run, an analysis pass then compares each test that has an adapter with the two previous runs containing that test and writes `analysis.txt` and `analysis.json`. The findings are alerts only; they do not change the run status.
 
 ### Modes
 
@@ -63,6 +81,10 @@ Set per test with `uat_on_failure` (or `-f` for the whole run):
 - `continue`: a failed step is recorded and the remaining steps still run.
 - `skipTest`: the rest of that sequence is skipped; teardown still runs; other sequences and tests carry on.
 - `abort`: like `skipTest`, then every later test is skipped and recorded as skipped. Collection and the summary still run.
+
+### Alerts
+
+A test can have an alert adapter in `tests/<test>.py`. For a scheduled run, `analyze.py` loads the adapter after the summary and compares the test with the two most recent earlier runs that contain it. The adapter reads that test's JUnit reports, artifacts and logs and returns findings at four levels: `failure`, `warning`, `info` and `pass`. The adapter decides the level. `failure` means immediate action, `warning` needs attention, `info` is something to watch, and `pass` is working as intended. A test without an adapter is skipped in the alert report. The findings do not change the run's status or exit code; `summary.txt` and the final status stay as they are. The adapter for each test is listed in [`tests/ALERTS.md`](tests/ALERTS.md).
 
 ## What a run records
 
@@ -84,6 +106,7 @@ runs/<run-id>/
   meta/streams/          the log streamer's heartbeat, a .done file per finished container log, and summary.json
   results/<project|peer>/  the results directory copied back from each PVC, with report/summary.json
   steps.json, timesheet.csv, summary.txt
+  analysis.json, analysis.txt   the alert findings and the metrics behind them (scheduled runs)
 ```
 
 Pod logs are streamed while the run goes, by one process per run (`plugins/roles/uat_run/files/pod_logs.py`). It follows every container of every pod the run creates, and of the pods those objects make, and writes each log byte for byte as it arrives. A dropped stream is resumed without repeating lines, and a restarted container is appended after a `--- <container> restarted ---` line. Each step starts the streamer if it is not running, and waits for a finished pod's logs to be complete before deleting it; the step record says whether they were (`logs_complete`). The finish play stops the streamer.
@@ -98,7 +121,6 @@ Each file in `clusters/` is an Ansible inventory. The nodes under `uat_nodes` ar
 all:
   vars:
     uat_cluster_name: oac-dev-workload0
-    uat_compliance: {fipsEnabled: false}
     uat_namespace: uat-project
     uat_storage: {pvc: uat-project-storage, basePath: uat/results, models: {pvc: uat-models}}
     uat_peer_namespace: uat-peer
@@ -113,6 +135,8 @@ all:
 ```
 
 The peer and runner settings are optional. A cluster that oac-apps does not manage also needs `uat_setup` for `setup/namespaces.yml`: the storage class (and `accessMode`, default `ReadWriteMany`; `ReadWriteOnce` for a single-node cluster whose storage has no shared filesystems, such as a KubeVirt hosted cluster's kubevirt-csi), and the groups and users who get access (see `clusters/ocp-test.yml`). On an oac-apps cluster the `uat-harness` chart sets these, so its file has no `uat_setup`. The tool settings in `plugins/roles/uat_config/defaults/main.yml` (images, timeouts, labels) can be overridden in a cluster file, for example `uat_builder_image` for a mirrored registry.
+
+Overriding `uat_builder_image` also has a Go version requirement. The compliance tests use `k8s.io/client-go` v0.37.2, which needs Go 1.26 or newer. The default `golang:1.26` satisfies it. An older substitute fails during the build with `toolchain upgrade needed ... requires go >= 1.26.0`, which looks like a harness fault rather than an image choice. On a cluster whose registry allowlist excludes Docker Hub, `registry.access.redhat.com/ubi9/go-toolset:1.26` works.
 
 ## Writing a test
 

@@ -2,8 +2,11 @@ collections
 runs/
 decisions.md
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.venv/
 .claude/
 temp/
 TODO.md

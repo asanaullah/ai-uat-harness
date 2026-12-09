@@ -1,0 +1,44 @@
+# Assisted by Claude Code
+- name: Analyze the run
+  when: uat_run_id is match('^scheduled_')
+  block:
+    - name: Compare with earlier runs
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ role_path }}/files/analyze.py"
+          - "{{ uat_run_dir }}"
+          - --tests-dir
+          - "{{ uat_tests_dir }}"
+          - --runs-dir
+          - "{{ uat_runs_dir }}"
+      register: _uat_analysis
+      changed_when: false
+      failed_when: false
+
+    - name: Export the test status metrics
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ role_path }}/files/metrics.py"
+          - "{{ uat_run_dir }}"
+      environment:
+        UAT_PUSHGATEWAY_URL: "{{ uat_pushgateway_url }}"
+      register: _uat_metrics
+      changed_when: false
+      failed_when: false
+
+    - name: Show the metrics result
+      ansible.builtin.debug:
+        msg: "{{ _uat_metrics.stdout_lines | default([]) }}"
+      when: _uat_metrics.stdout_lines | default([]) | length > 0
+
+    - name: Show the alerts
+      ansible.builtin.debug:
+        msg: "{{ _uat_analysis.stdout_lines | default([]) }}"
+      when: _uat_analysis.stdout_lines | default([]) | length > 0
+
+    - name: Note an analysis failure
+      ansible.builtin.debug:
+        msg: "analyze.py exited {{ _uat_analysis.rc }}: {{ _uat_analysis.stderr | default('') }}"
+      when: _uat_analysis.rc | default(0) != 0

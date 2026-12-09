@@ -25,12 +25,7 @@ type ClusterConfig struct {
 }
 
 type ClusterConfigSpec struct {
-	Compliance ComplianceSpec `yaml:"compliance"`
-	Nodes      []NodeSpec     `yaml:"nodes"`
-}
-
-type ComplianceSpec struct {
-	FipsEnabled bool `yaml:"fipsEnabled"`
+	Nodes []NodeSpec `yaml:"nodes"`
 }
 
 type ResourceNames struct {
@@ -76,7 +71,7 @@ type NodeSpec struct {
 var (
 	sanity              SanitySpec
 	ideal               IdealSpec
-	compliance          ComplianceSpec
+	skipGPU             bool
 	componentResultsDir string
 )
 
@@ -91,6 +86,8 @@ var _ = BeforeSuite(func() {
 
 	nodeName := os.Getenv("NODE_NAME")
 	Expect(nodeName).NotTo(BeEmpty(), "NODE_NAME must be set")
+
+	skipGPU = os.Getenv("SKIP_GPU") == "true"
 
 	var cluster ClusterConfig
 	err := yaml.Unmarshal(clusterYAMLData, &cluster)
@@ -107,13 +104,23 @@ var _ = BeforeSuite(func() {
 	}
 	Expect(found).To(BeTrue(), "Node %s not found in cluster config", nodeName)
 
-	compliance = cluster.Spec.Compliance
-
 	GinkgoWriter.Printf("Node: %s\n", nodeName)
-	GinkgoWriter.Printf("Expected GPU: %dx %s\n", sanity.GpuCount, sanity.ResourceNames.GpuModel)
+	if skipGPU || sanity.GpuCount == 0 {
+		GinkgoWriter.Printf("GPU checks: skipped\n")
+	} else {
+		GinkgoWriter.Printf("Expected GPU: %dx %s\n", sanity.GpuCount, sanity.ResourceNames.GpuModel)
+	}
 	GinkgoWriter.Printf("Expected CPU: %s (count: %d)\n", sanity.ResourceNames.CpuModel, sanity.CpuCount)
 	GinkgoWriter.Printf("Expected memory: %s\n", sanity.Memory)
 })
+
+// skipGPUChecks lets component-nogpu run this same binary on nodes with or
+// without GPUs without calling nvidia-smi.
+func skipGPUChecks() {
+	if skipGPU || sanity.GpuCount == 0 {
+		Skip("GPU checks are skipped")
+	}
+}
 
 func nvidiaSmiQuery(field string) string {
 	output, err := exec.Command("nvidia-smi",
@@ -161,6 +168,7 @@ func readSysfsWithFallback(paths ...string) string {
 var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 
 	It("should detect correct GPU count", func() {
+		skipGPUChecks()
 		output, err := exec.Command("nvidia-smi", "-L").CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), "nvidia-smi failed: %s", string(output))
 
@@ -178,6 +186,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 	})
 
 	It("should detect correct GPU model", func() {
+		skipGPUChecks()
 		gpuName := nvidiaSmiQuery("name")
 		actual := strings.ReplaceAll(gpuName, " ", "-")
 		GinkgoWriter.Printf("GPU model: %s (expected: %s)\n", actual, sanity.ResourceNames.GpuModel)
@@ -188,6 +197,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 	})
 
 	It("should have correct NVLink width", func() {
+		skipGPUChecks()
 		output, err := exec.Command("nvidia-smi", "topo", "-m").CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), "nvidia-smi topo failed: %s", string(output))
 
@@ -213,6 +223,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 	})
 
 	It("should have correct NVLink topology", func() {
+		skipGPUChecks()
 		if sanity.NvlinkTopology != "all-to-all" {
 			Skip("Only all-to-all topology validation is supported")
 		}
@@ -262,6 +273,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 	})
 
 	It("should report correct PCIe link width", func() {
+		skipGPUChecks()
 		for i, w := range nvidiaSmiQueryAll("pcie.link.width.current") {
 			GinkgoWriter.Printf("PCIe width: %s (expected: %d)\n", w, sanity.PcieWidth)
 			actual, err := strconv.Atoi(w)
@@ -275,6 +287,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 	})
 
 	It("should report correct PCIe generation", func() {
+		skipGPUChecks()
 		for i, g := range nvidiaSmiQueryAll("pcie.link.gen.current") {
 			GinkgoWriter.Printf("PCIe gen: %s (expected: %d)\n", g, sanity.PcieGen)
 			actual, err := strconv.Atoi(g)
@@ -361,6 +374,7 @@ var _ = Describe("Sanity Checks", Label("pass-fail"), func() {
 var _ = Describe("Ideal Configuration", Label("pass-fail"), func() {
 
 	It("should report correct CUDA driver version", func() {
+		skipGPUChecks()
 		actual := nvidiaSmiQuery("driver_version")
 		GinkgoWriter.Printf("CUDA driver: %s (expected: %s)\n", actual, ideal.CudaDriverVersion)
 		Expect(actual).To(Equal(ideal.CudaDriverVersion),
@@ -371,6 +385,7 @@ var _ = Describe("Ideal Configuration", Label("pass-fail"), func() {
 	})
 
 	It("should have GPU power limit at expected value", func() {
+		skipGPUChecks()
 		for _, raw := range nvidiaSmiQueryAll("power.limit") {
 			watts, err := strconv.ParseFloat(raw, 64)
 			Expect(err).NotTo(HaveOccurred(), "failed to parse power.limit: %s", raw)
@@ -385,6 +400,7 @@ var _ = Describe("Ideal Configuration", Label("pass-fail"), func() {
 	})
 
 	It("should have GPU persistence mode set correctly", func() {
+		skipGPUChecks()
 		actual := nvidiaSmiQuery("persistence_mode")
 		expected := "Disabled"
 		if ideal.GpuPersistenceMode {
@@ -500,28 +516,6 @@ var _ = Describe("Ideal Configuration", Label("pass-fail"), func() {
 				"background compaction (khugepaged). 'madvise' lets applications "+
 				"opt in explicitly; 'never' disables THP entirely.",
 			actual, ideal.TransparentHugepages)
-	})
-})
-
-// ---------------------------------------------------------------------------
-// Compliance checks
-// ---------------------------------------------------------------------------
-
-var _ = Describe("Compliance Checks", Label("pass-fail"), func() {
-
-	It("should have FIPS mode enabled", func() {
-		if !compliance.FipsEnabled {
-			Skip("FIPS mode not required by cluster config")
-		}
-
-		actual := readSysfs("/proc/sys/crypto/fips_enabled")
-		GinkgoWriter.Printf("FIPS mode: %s (expected: 1)\n", actual)
-		Expect(actual).To(Equal("1"),
-			"FIPS mode is not enabled on this node (/proc/sys/crypto/fips_enabled = '%s'). "+
-				"NIST 800-171 requires FIPS-validated cryptographic modules (requirement 3.13.11). "+
-				"FIPS mode must be enabled at OpenShift install time via the install-config.yaml "+
-				"'fips: true' setting — it cannot be turned on after installation without a "+
-				"full cluster reinstall.", actual)
 	})
 })
 

@@ -1,0 +1,8 @@
+# Assisted by Claude Opus
+# The hub daily run. These checks read the hub API and the HostedClusters
+# there, so run this batch with clusters/uat-admin-hub.yml and a hub login.
+- name: compliance-hub
+  ansible.builtin.import_playbook: ../compliance-hub.yml
+
+- name: Finish
+  ansible.builtin.import_playbook: ../../plugins/playbooks/finish.yml

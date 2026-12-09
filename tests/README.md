@@ -73,6 +73,25 @@ Namespace isolation and cross-tenant performance impact. Isolation tests verify 
 | [peer-load-high](#12-peer-load-high) | Inference performance under high cross-namespace GPU load |
 | [peer-load-low](#13-peer-load-low) | Inference performance under low cross-namespace GPU load |
 
+## Alert adapters
+
+A test can have an adapter at `tests/<test>.py`. `analyze.py` loads it after a scheduled run and passes the current run and the two most recent earlier runs that contain the test. The adapter reads that test's JUnit reports, artifacts and logs and returns findings and metrics:
+
+```python
+def analyze(ctx):
+    return {
+        "findings": [
+            {"severity": "warning", "message": "...", "node": "...", "step": "..."},
+        ],
+        "metrics": [
+            {"name": "bandwidth_gbps", "value": 9.6, "unit": "Gbps"},
+        ],
+        "uses_history": True,
+    }
+```
+
+`ctx` has `test`, `current` and `prior`. Each run has `id`, `dir`, `meta`, `cluster`, `tests`, `test_records`, `steps`, `all_steps`, `results` and `logs`. `results` and `logs` map a step's directory name to its path. The severities are `failure`, `warning`, `info` and `pass`. The adapter decides the severity and the threshold. A test without an adapter is skipped. An adapter that raises is reported as a warning and does not stop the other adapters. The findings do not change the run's status or `summary.txt`. The adapter for each test is listed in [ALERTS.md](ALERTS.md).
+
 ## Test Dimensions
 
 Every test sits somewhere on two dimensions:
@@ -181,7 +200,7 @@ The permission checks are there to verify that the test pod is sandboxed. If any
 
 ### Purpose
 
-This test checks whether a node's actual hardware and software configuration matches what the cluster specification says it should be. It looks at things like GPU count and model, NVLink connectivity, PCIe link width, CPU and memory specs, kernel version, power management settings, and FIPS compliance. The goal is to surface hardware faults or misconfigurations early, before the more expensive GPU-heavy tests run.
+This test checks whether a node's actual hardware and software configuration matches what the cluster specification says it should be. It looks at things like GPU count and model, NVLink connectivity, PCIe link width, CPU and memory specs, kernel version, power management settings. The goal is to surface hardware faults or misconfigurations early, before the more expensive GPU-heavy tests run.
 
 ### Architecture
 
@@ -229,10 +248,6 @@ The assertions are grouped into three categories:
 19. Only the expected C-states are enabled (e.g. POLL and C1 only)
 20. Transparent hugepages setting (e.g. `madvise`)
 
-**Compliance checks** cover regulatory requirements:
-
-21. FIPS mode is enabled (this check is skipped if the cluster spec does not require it)
-
 ### Prerequisites
 
 `nvidia-smi` must be available in the container, which is provided by the GPU device plugin. The cluster spec must be present at compile time since it is embedded into the Go binary via `//go:embed`. The pod must request all GPUs on the node so that it can see the full topology.
@@ -240,6 +255,8 @@ The assertions are grouped into three categories:
 ### Design rationale
 
 The pod requests all of the node's GPUs because `nvidia-smi topo -m` only reports topology for GPUs that are visible to the container. Without requesting all of them, NVLink validation would be incomplete. The cluster spec is embedded at compile time rather than loaded from a file or configmap because the test pod does not have access to the host filesystem and should not depend on external configmaps being present. The memory check allows a 5% tolerance because the kernel reserves memory for page tables, device mappings, and other overhead, so `/proc/meminfo` always reports less than the physical DIMM capacity. NVLink topology validation currently only supports all-to-all because that is the topology used by current SXM-based GPU nodes (DGX, HGX). Other topologies like ring or tree would need different validation logic. The C-state check iterates through sysfs entries under `cpuidle/state*/disable` because deep C-states (C3 and beyond) add wake-up latency that can affect interrupt-driven workloads like RDMA transfers and GPU-to-GPU communication.
+
+`tests/component-nogpu.yml` runs the same binary with `SKIP_GPU=true` and no GPU request. It checks CPU, memory, NUMA, kernel, hugepages and idle settings, and leaves out the GPU checks. It runs on nodes with or without GPUs.
 
 
 ---

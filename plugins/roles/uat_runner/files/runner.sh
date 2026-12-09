@@ -2,7 +2,14 @@ set -euo pipefail
 # Assisted by Claude Opus
 if [ -n "${REPO_URL:-}" ]; then
   echo "=== cloning ${REPO_URL} ${REPO_REF:-} ==="
-  git clone --depth 1 ${REPO_REF:+--branch "$REPO_REF"} "$REPO_URL" /src/repo
+  git init -q /src/repo
+  git -C /src/repo remote add origin "$REPO_URL"
+  if [ -n "${REPO_REF:-}" ]; then
+    git -C /src/repo fetch --depth 1 origin "$REPO_REF"
+  else
+    git -C /src/repo fetch --depth 1 origin
+  fi
+  git -C /src/repo checkout -q --detach FETCH_HEAD
 else
   echo "=== waiting for the local files ==="
   for _ in $(seq 300); do [ -f /src/.ready ] && break; sleep 2; done
