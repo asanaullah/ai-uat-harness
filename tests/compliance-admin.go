@@ -605,10 +605,31 @@ func gpuDefaultMode(ctx context.Context) string {
 	return "container"
 }
 
-// gpuMode is a node's GPU mode: its label, else the cluster default.
+// hasGPU reports whether a node carries an NVIDIA GPU: NFD's PCI vendor
+// label, which is set whatever the GPU mode (a passthrough node has no
+// driver and so no GPU Feature Discovery labels), or an NVIDIA device
+// resource on the node.
+func hasGPU(node *corev1.Node) bool {
+	if node.Labels["feature.node.kubernetes.io/pci-10de.present"] == "true" {
+		return true
+	}
+	for name, qty := range node.Status.Capacity {
+		if strings.HasPrefix(string(name), "nvidia.com/") && !qty.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// gpuMode is a GPU node's mode: its label, else the cluster default. A
+// node with no GPU has none, so a cluster whose default is vm-passthrough
+// does not put its CPU-only workers in that mode.
 func gpuMode(node *corev1.Node, defaultMode string) string {
 	if mode := node.Labels["nvidia.com/gpu.workload.config"]; mode != "" {
 		return mode
+	}
+	if !hasGPU(node) {
+		return ""
 	}
 	return defaultMode
 }
