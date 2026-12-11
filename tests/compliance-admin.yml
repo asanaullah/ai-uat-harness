@@ -19,6 +19,7 @@
       cliImage: "{{ (uat_compliance | default({})).cliImage | default('') }}"
       gpuClaimAllowNS: "{{ (uat_compliance | default({})).gpuClaimAllowNS | default('') }}"
       operatorFipsAccepted: "{{ (uat_compliance | default({})).operatorFipsAccepted | default({}) }}"
+      imageFipsAccepted: "{{ (uat_compliance | default({})).imageFipsAccepted | default({}) }}"
       deviceResource: "{{ (uat_compliance | default({})).deviceResource | default('') }}"
       fipsRhcos: "{{ (uat_compliance | default({})).fipsRhcos | default('') }}"
       fipsProviderVersion: "{{ (uat_compliance | default({})).fipsProviderVersion | default('') }}"
@@ -58,6 +59,8 @@
                   value: "{{ serverConfig.gpuClaimAllowNS }}"
                 - name: OPERATOR_FIPS_ACCEPTED
                   value: "{{ serverConfig.operatorFipsAccepted | to_json }}"
+                - name: IMAGE_FIPS_ACCEPTED
+                  value: "{{ serverConfig.imageFipsAccepted | to_json }}"
                 - name: GODEBUG
                   value: "tlsrsakex=1"
                 - name: DEVICE_RESOURCE
