@@ -52,6 +52,7 @@ var (
 	fipsProviderVersion  string
 	gpuClaimAllowRe      *regexp.Regexp
 	operatorFipsAccepted map[string]string
+	imageFipsAccepted    map[string]string
 	networkPolicyExempt  *regexp.Regexp
 	memclearRecord       map[string]string
 )
@@ -89,6 +90,13 @@ for d in $(lsblk -rpno NAME,FSTYPE | awk "\$2==\"crypto_LUKS\"{print \$1}"); do
   echo "LUKS=$d v=$v tang=$t"
 done
 lsblk -rpno NAME,TYPE,FSTYPE,LABEL | awk "(\$2==\"disk\"||\$2==\"part\") && \$3!=\"\" && \$3!=\"crypto_LUKS\" && \$4!=\"boot\" && \$4!=\"EFI-SYSTEM\" {print \"PLAIN=\"\$1\" \"\$3}"
+for p in /proc/[0-9]*; do
+  lib=$(grep -o "/[^ ]*libcrypto[^ ]*" $p/maps 2>/dev/null | head -1)
+  [ -z "$lib" ] && continue
+  case "$lib" in */lib64/*) continue ;; esac
+  uid=$(grep -o "pod[0-9a-f]\{8\}[0-9a-f_-]*" $p/cgroup 2>/dev/null | head -1 | sed "s/^pod//" | tr _ -)
+  echo "NONRHELCRYPTO=${uid:-host} $lib $(cat $p/comm 2>/dev/null)"
+done
 echo END=1
 '
 `
@@ -124,6 +132,11 @@ var _ = BeforeSuite(func() {
 	if raw := os.Getenv("OPERATOR_FIPS_ACCEPTED"); raw != "" && raw != "{}" && raw != "null" {
 		err := json.Unmarshal([]byte(raw), &operatorFipsAccepted)
 		Expect(err).NotTo(HaveOccurred(), "parse OPERATOR_FIPS_ACCEPTED")
+	}
+	imageFipsAccepted = map[string]string{}
+	if raw := os.Getenv("IMAGE_FIPS_ACCEPTED"); raw != "" && raw != "{}" && raw != "null" {
+		err := json.Unmarshal([]byte(raw), &imageFipsAccepted)
+		Expect(err).NotTo(HaveOccurred(), "parse IMAGE_FIPS_ACCEPTED")
 	}
 	// Platform namespaces; uat-*, which are the harness's own test
 	// namespaces rather than workloads on the cluster being checked; and
@@ -488,6 +501,50 @@ func routeHost(ctx context.Context, namespace, name string) (string, error) {
 }
 
 var csvVersionPattern = regexp.MustCompile(`\.v?\d`)
+
+// Images outside Red Hat's registries (T-31, T-32, T-33). imageFipsAccepted
+// maps a registry or repository prefix to a reason; a reason starting "ok:" is
+// a recorded decision with no follow-up, anything else a gap that WARNs.
+var redHatImagePrefixes = []string{
+	"registry.redhat.io/", "registry.access.redhat.com/", "registry.connect.redhat.com/",
+	"quay.io/openshift-release-dev/", "quay.io/openshift/",
+}
+
+func normImage(image string) string {
+	return strings.Replace(image, "docker.io/library/", "docker.io/", 1)
+}
+
+func isRedHatImage(image string) bool {
+	for _, prefix := range redHatImagePrefixes {
+		if strings.HasPrefix(image, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// imageBase drops the digest and tag: registry/repo.
+func imageBase(image string) string {
+	if i := strings.Index(image, "@"); i >= 0 {
+		image = image[:i]
+	}
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return normImage(image)
+}
+
+// imageDecision returns the longest accepted prefix matching image.
+func imageDecision(image string) (string, bool) {
+	best, reason, found := "", "", false
+	for prefix, why := range imageFipsAccepted {
+		prefix = normImage(prefix)
+		if strings.HasPrefix(image, prefix) && len(prefix) > len(best) {
+			best, reason, found = prefix, why, true
+		}
+	}
+	return reason, found
+}
 
 func csvPackageName(name string) string {
 	location := csvVersionPattern.FindStringIndex(name)
@@ -1914,6 +1971,151 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 			}
 		}
 		fmt.Printf("PASS %d operators flagged fips-compliant=true\n", okCount)
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
+	It("T-31 running images outside Red Hat's registries have a recorded FIPS decision", func() {
+		ctx := context.Background()
+		pods, err := clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+		Expect(err).NotTo(HaveOccurred(), "list pods")
+		seen := map[string]map[string]bool{}
+		for _, pod := range pods.Items {
+			containers := append(append([]corev1.Container{}, pod.Spec.Containers...), pod.Spec.InitContainers...)
+			for _, c := range containers {
+				if isRedHatImage(c.Image) {
+					continue
+				}
+				base := imageBase(c.Image)
+				if seen[base] == nil {
+					seen[base] = map[string]bool{}
+				}
+				seen[base][pod.Namespace] = true
+			}
+		}
+		var bases []string
+		for base := range seen {
+			bases = append(bases, base)
+		}
+		sort.Strings(bases)
+		var failures []string
+		okCount := 0
+		for _, base := range bases {
+			reason, found := imageDecision(base)
+			switch {
+			case !found:
+				failures = append(failures, fmt.Sprintf("%s: no recorded FIPS decision", base))
+			case strings.HasPrefix(reason, "ok:"):
+				okCount++
+			default:
+				fmt.Printf("WARN %s: %s\n", base, reason)
+			}
+		}
+		fmt.Printf("PASS %d non-Red-Hat image(s) with an \"ok:\" decision\n", okCount)
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
+	It("T-32 registry exceptions each have a recorded FIPS decision", func() {
+		ctx := context.Background()
+		gvr := schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "images"}
+		img, err := dynamicClient.Resource(gvr).Get(ctx, "cluster", metav1.GetOptions{})
+		Expect(err).NotTo(HaveOccurred(), "read image.config.openshift.io/cluster")
+		allowed, _, _ := unstructured.NestedStringSlice(img.Object, "spec", "registrySources", "allowedRegistries")
+		if len(allowed) == 0 {
+			fmt.Println("SKIP no allowedRegistries list: any registry may be pulled from")
+			return
+		}
+		pods, err := clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+		Expect(err).NotTo(HaveOccurred(), "list pods")
+		used := func(registry string) bool {
+			for _, pod := range pods.Items {
+				containers := append(append([]corev1.Container{}, pod.Spec.Containers...), pod.Spec.InitContainers...)
+				for _, c := range containers {
+					if strings.HasPrefix(normImage(c.Image), registry) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		redHat := map[string]bool{
+			"registry.redhat.io": true, "registry.access.redhat.com": true, "registry.connect.redhat.com": true,
+			"quay.io/openshift-release-dev": true, "quay.io/openshift": true,
+		}
+		var failures []string
+		okCount := 0
+		for _, registry := range allowed {
+			registry = normImage(registry)
+			if redHat[registry] {
+				continue
+			}
+			reason, found := imageDecision(registry)
+			switch {
+			case !found:
+				failures = append(failures, fmt.Sprintf("%s is allowed but has no recorded FIPS decision", registry))
+			case !used(registry):
+				fmt.Printf("WARN %s is allowed but no running pod uses it (%s)\n", registry, reason)
+			default:
+				okCount++
+			}
+		}
+		fmt.Printf("PASS %d registry exception(s) in use with a recorded decision\n", okCount)
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
+	It("T-33 no process runs a non-RHEL OpenSSL", func() {
+		ctx := context.Background()
+		pods, err := clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+		Expect(err).NotTo(HaveOccurred(), "list pods")
+		byUID := map[string]corev1.Pod{}
+		for _, pod := range pods.Items {
+			byUID[string(pod.UID)] = pod
+			if hash := pod.Annotations["kubernetes.io/config.hash"]; hash != "" {
+				byUID[hash] = pod
+			}
+		}
+		var failures []string
+		reported := map[string]bool{}
+		for _, node := range nodeNames {
+			if err, ok := probeFailure(node); ok {
+				fmt.Printf("WARN %s: %s\n", node, err)
+				continue
+			}
+			for _, line := range linesWithPrefix(probeLogs[node], "NONRHELCRYPTO=") {
+				fields := strings.Fields(strings.TrimPrefix(line, "NONRHELCRYPTO="))
+				if len(fields) < 3 || fields[0] == "host" {
+					continue
+				}
+				uid, lib, comm := fields[0], fields[1], strings.Join(fields[2:], " ")
+				who := "unknown pod " + uid
+				var images []string
+				if pod, ok := byUID[uid]; ok {
+					who = pod.Namespace + "/" + pod.Name
+					for _, c := range pod.Spec.Containers {
+						images = append(images, imageBase(c.Image))
+					}
+				}
+				key := who + " " + comm
+				if reported[key] {
+					continue
+				}
+				reported[key] = true
+				msg := fmt.Sprintf("%s: %s loads %s, not RHEL's OpenSSL", who, comm, lib)
+				recorded := ""
+				for _, image := range images {
+					if reason, found := imageDecision(image); found && !strings.HasPrefix(reason, "ok:") {
+						recorded = reason
+					}
+				}
+				if recorded != "" {
+					fmt.Printf("WARN %s; recorded: %s\n", msg, recorded)
+				} else {
+					failures = append(failures, msg)
+				}
+			}
+		}
+		if len(failures) == 0 {
+			fmt.Println("PASS no pod process has a libcrypto from outside a lib64 directory")
+		}
 		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
 	})
 
