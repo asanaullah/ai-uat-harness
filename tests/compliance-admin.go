@@ -1578,6 +1578,47 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 			fmt.Printf("PASS ClusterLogForwarder %s forwards audit, Ready\n", clf.GetName())
 		}
 
+		// Ready says nothing about the collector pods. On 2026-12-06 all six
+		// on the hub kept exiting (Vector BufferTooSmall, MOC-issues #880)
+		// while the ClusterLogForwarder stayed Ready. Each exit is a window in
+		// which audit events may not leave the node. A restart in the last
+		// hour WARNs; three or more restarts on a container with the latest in
+		// that hour FAILs. Older restarts are ignored.
+		collectors, err := clientset.CoreV1().Pods(loggingNS).List(ctx, metav1.ListOptions{
+			LabelSelector: "app.kubernetes.io/instance=" + clf.GetName(),
+		})
+		switch {
+		case apierrors.IsForbidden(err):
+			fmt.Println("SKIP collector restart check: pods are not listable in openshift-logging")
+		case err != nil:
+			fmt.Printf("WARN list collector pods: %v\n", err)
+		case len(collectors.Items) == 0:
+			fmt.Printf("INFO no collector pods found for %s: restarts not checked\n", clf.GetName())
+		default:
+			var recent []string
+			worst := int32(0)
+			for _, pod := range collectors.Items {
+				for _, cs := range pod.Status.ContainerStatuses {
+					term := cs.LastTerminationState.Terminated
+					if cs.RestartCount == 0 || term == nil || time.Since(term.FinishedAt.Time) >= time.Hour {
+						continue
+					}
+					recent = append(recent, pod.Name)
+					if cs.RestartCount > worst {
+						worst = cs.RestartCount
+					}
+				}
+			}
+			switch {
+			case len(recent) == 0:
+				fmt.Printf("PASS the %d %s collector pod(s) have not restarted in the last hour\n", len(collectors.Items), clf.GetName())
+			case worst >= 3:
+				failures = append(failures, fmt.Sprintf("%d of %d %s collector pod(s) restarted in the last hour, up to %d restarts each (%s): audit events may not be forwarded", len(recent), len(collectors.Items), clf.GetName(), worst, strings.Join(recent, " ")))
+			default:
+				fmt.Printf("WARN %d of %d %s collector pod(s) restarted in the last hour (%s)\n", len(recent), len(collectors.Items), clf.GetName(), strings.Join(recent, " "))
+			}
+		}
+
 		lokiGVR := schema.GroupVersionResource{Group: "loki.grafana.com", Version: "v1", Resource: "lokistacks"}
 		lokis, err := dynamicClient.Resource(lokiGVR).Namespace(loggingNS).List(ctx, metav1.ListOptions{})
 		switch {
