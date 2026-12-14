@@ -2100,6 +2100,11 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		images := map[string]bool{}
 		for _, pod := range pods.Items {
+			// The harness's own pods (its Pushgateway, its runners) are test
+			// tooling, not workloads the allowlist is meant to judge.
+			if pod.Namespace == adminNS || pod.Namespace == adminNS+"-runner" {
+				continue
+			}
 			for _, container := range pod.Spec.Containers {
 				images[container.Image] = true
 			}
