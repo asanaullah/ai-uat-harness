@@ -89,6 +89,18 @@ for d in $(lsblk -rpno NAME,FSTYPE | awk "\$2==\"crypto_LUKS\"{print \$1}"); do
   echo "LUKS=$d v=$v tang=$t"
 done
 lsblk -rpno NAME,TYPE,FSTYPE,LABEL | awk "(\$2==\"disk\"||\$2==\"part\") && \$3!=\"\" && \$3!=\"crypto_LUKS\" && \$4!=\"boot\" && \$4!=\"EFI-SYSTEM\" {print \"PLAIN=\"\$1\" \"\$3}"
+echo "DEFROUTES=$(nsenter -t 1 -n ip -4 route show default | wc -l)"
+echo "DEFDEV=$(nsenter -t 1 -n ip -4 route show default | sed -n "s/.* dev \([^ ]*\).*/\1/p" | sort -u | tr "\n" " ")"
+if nsenter -t 1 -n ip link show br-ex >/dev/null 2>&1; then echo BREX=1; else echo BREX=0; fi
+if nsenter -t 1 -n ip link show br-storage >/dev/null 2>&1; then
+  echo BRS=1
+  echo "BRPORTS=$(nsenter -t 1 -n ip -br link show master br-storage | awk "{sub(/@.*/,\"\",\$1); print \$1}" | tr "\n" " ")"
+  echo "BRADDR=$(nsenter -t 1 -n ip -4 -o addr show br-storage | wc -l)"
+  echo "BRNEVER=$(nmcli -g ipv4.never-default connection show br-storage 2>/dev/null)"
+  echo "BRNODNS=$(nmcli -g ipv4.ignore-auto-dns connection show br-storage 2>/dev/null)"
+else
+  echo BRS=0
+fi
 echo END=1
 '
 `
@@ -1026,6 +1038,71 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 			if v["NOUSB"] != "1" && v["USBGUARD"] != "active" {
 				failures = append(failures, fmt.Sprintf("%s nousb=%s usbguard=%s",
 					node, v["NOUSB"], v["USBGUARD"]))
+			}
+		}
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
+	It("T-36 each node has one default route, and a working storage bridge", func() {
+		if isHostedCluster && platformType == "KubeVirt" {
+			Skip("KubeVirt hosted cluster: its workers are VMs on the hypervisor")
+		}
+		// The bridge is required only on a node with a br-storage
+		// NodeNetworkConfigurationPolicy. A hub's masters can carry an empty one
+		// left by a pod, which is not a fault. Nameservers are not counted: they
+		// are one to three on healthy nodes. The storage port must add none,
+		// which ignore-auto-dns covers.
+		withPolicy := map[string]bool{}
+		gvr := schema.GroupVersionResource{Group: "nmstate.io", Version: "v1", Resource: "nodenetworkconfigurationpolicies"}
+		list, err := dynamicClient.Resource(gvr).List(context.Background(), metav1.ListOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			Expect(err).NotTo(HaveOccurred(), "list nodenetworkconfigurationpolicies")
+		}
+		if err == nil {
+			for _, item := range list.Items {
+				if !strings.HasPrefix(item.GetName(), "br-storage") {
+					continue
+				}
+				host, _, _ := unstructured.NestedString(item.Object, "spec", "nodeSelector", "kubernetes.io/hostname")
+				withPolicy[host] = true
+			}
+		}
+		var failures []string
+		for _, node := range nodeNames {
+			if err, ok := probeFailure(node); ok {
+				failures = append(failures, fmt.Sprintf("%s: %s", node, err))
+				continue
+			}
+			v := values(probeLogs[node])
+			dev := strings.TrimSpace(v["DEFDEV"])
+			if v["DEFROUTES"] != "1" {
+				failures = append(failures, fmt.Sprintf("%s has %s default routes (%s), want one: the storage port is probably handing out a gateway",
+					node, v["DEFROUTES"], dev))
+			} else if v["BREX"] == "1" && dev != "br-ex" {
+				failures = append(failures, fmt.Sprintf("%s default route is via %s, not br-ex", node, dev))
+			}
+			if !withPolicy[node] {
+				continue
+			}
+			if v["BRS"] != "1" {
+				failures = append(failures, fmt.Sprintf("%s has a br-storage policy but no br-storage bridge", node))
+				continue
+			}
+			var uplinks []string
+			for _, port := range strings.Fields(v["BRPORTS"]) {
+				if !strings.HasPrefix(port, "veth") {
+					uplinks = append(uplinks, port)
+				}
+			}
+			addrs, _ := strconv.Atoi(v["BRADDR"])
+			switch {
+			case len(uplinks) == 0:
+				failures = append(failures, fmt.Sprintf("%s br-storage has no uplink (ports: %s): an empty bridge is up and reaches nothing", node, v["BRPORTS"]))
+			case addrs < 1:
+				failures = append(failures, fmt.Sprintf("%s br-storage has uplink %s but no IPv4 address", node, strings.Join(uplinks, " ")))
+			case v["BRNEVER"] != "yes" || v["BRNODNS"] != "yes":
+				failures = append(failures, fmt.Sprintf("%s br-storage never-default=%q ignore-auto-dns=%q, want yes and yes",
+					node, v["BRNEVER"], v["BRNODNS"]))
 			}
 		}
 		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
