@@ -544,12 +544,31 @@ func imageBase(image string) string {
 	return normImage(image)
 }
 
+// underImage reports whether image is the registry or repository prefix or
+// lies below it, so ghcr.io/llm-d covers ghcr.io/llm-d/vllm and not
+// ghcr.io/llm-d-other.
+func underImage(image, prefix string) bool {
+	return image == prefix || strings.HasPrefix(image, strings.TrimRight(prefix, "/")+"/")
+}
+
+// finished reports whether a pod has run to the end, so its image is no
+// longer running anywhere.
+func finished(pod *corev1.Pod) bool {
+	return pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
+}
+
+// allContainers is a pod's containers and init containers; a native sidecar
+// is an init container.
+func allContainers(pod *corev1.Pod) []corev1.Container {
+	return append(append([]corev1.Container{}, pod.Spec.Containers...), pod.Spec.InitContainers...)
+}
+
 // imageDecision returns the longest accepted prefix matching image.
 func imageDecision(image string) (string, bool) {
 	best, reason, found := "", "", false
 	for prefix, why := range imageFipsAccepted {
 		prefix = normImage(prefix)
-		if strings.HasPrefix(image, prefix) && len(prefix) > len(best) {
+		if underImage(image, prefix) && len(prefix) > len(best) {
 			best, reason, found = prefix, why, true
 		}
 	}
@@ -1989,9 +2008,12 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		pods, err := clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred(), "list pods")
 		seen := map[string]map[string]bool{}
-		for _, pod := range pods.Items {
-			containers := append(append([]corev1.Container{}, pod.Spec.Containers...), pod.Spec.InitContainers...)
-			for _, c := range containers {
+		for i := range pods.Items {
+			pod := &pods.Items[i]
+			if finished(pod) {
+				continue
+			}
+			for _, c := range allContainers(pod) {
 				if isRedHatImage(c.Image) {
 					continue
 				}
@@ -2037,10 +2059,13 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		pods, err := clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred(), "list pods")
 		used := func(registry string) bool {
-			for _, pod := range pods.Items {
-				containers := append(append([]corev1.Container{}, pod.Spec.Containers...), pod.Spec.InitContainers...)
-				for _, c := range containers {
-					if strings.HasPrefix(normImage(c.Image), registry) {
+			for i := range pods.Items {
+				pod := &pods.Items[i]
+				if finished(pod) {
+					continue
+				}
+				for _, c := range allContainers(pod) {
+					if underImage(normImage(c.Image), registry) {
 						return true
 					}
 				}
@@ -2100,7 +2125,7 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 				var images []string
 				if pod, ok := byUID[uid]; ok {
 					who = pod.Namespace + "/" + pod.Name
-					for _, c := range pod.Spec.Containers {
+					for _, c := range allContainers(&pod) {
 						images = append(images, imageBase(c.Image))
 					}
 				}
