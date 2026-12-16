@@ -3,6 +3,7 @@ package test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -18,13 +19,14 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// Failure modes: an over-requesting pod waits in Pending with a legible
-// reason instead of being silently queued, and deleting it completes.
+// Failure modes: an over-requesting pod is refused with a legible reason,
+// either at admission or by the scheduler, and an admitted pod deletes.
 
 var (
-	hogs       []string
-	namespace  string
-	readerFile string
+	hogs            []string
+	admissionErrors map[string]string
+	namespace       string
+	readerFile      string
 )
 
 // The Describe body registers one It per hog at tree construction, before
@@ -52,6 +54,12 @@ var _ = BeforeSuite(func() {
 	namespace = strings.TrimSpace(string(content))
 	readerFile = os.Getenv("READER_TOKEN_FILE")
 	Expect(readerFile).NotTo(BeEmpty(), "READER_TOKEN_FILE must be set")
+
+	admissionErrors = map[string]string{}
+	if raw := os.Getenv("ADMISSION_ERRORS"); raw != "" {
+		err = json.Unmarshal([]byte(raw), &admissionErrors)
+		Expect(err).NotTo(HaveOccurred(), "reading ADMISSION_ERRORS")
+	}
 })
 
 // The identity the playbooks run under; it may get and delete pods.
@@ -85,7 +93,16 @@ var _ = Describe("Failure Modes", Label("pass-fail"), func() {
 	})
 
 	for _, hog := range hogs {
-		It(fmt.Sprintf("%s should wait in Pending with a legible reason", hog), func() {
+		It(fmt.Sprintf("%s should be refused with a legible reason", hog), func() {
+			// A quota can refuse the pod before it exists. The API error is
+			// the reason, and it must name the resource that was too large.
+			if msg, rejected := admissionErrors[hog]; rejected {
+				AddReportEntry("admission_error_"+hog, msg)
+				Expect(strings.ToLower(msg)).To(MatchRegexp(`quota|memory|limit`),
+					"%s was refused, but the message does not name a memory or quota limit: %s", hog, msg)
+				return
+			}
+
 			Eventually(func(g Gomega) {
 				pod, err := client.CoreV1().Pods(namespace).Get(
 					context.TODO(), hog, metav1.GetOptions{})
@@ -99,7 +116,15 @@ var _ = Describe("Failure Modes", Label("pass-fail"), func() {
 			}, 2*time.Minute, 5*time.Second).Should(Succeed())
 		})
 
-		It(fmt.Sprintf("%s should delete cleanly", hog), func() {
+		It(fmt.Sprintf("%s should leave nothing behind", hog), func() {
+			if _, rejected := admissionErrors[hog]; rejected {
+				_, err := client.CoreV1().Pods(namespace).Get(
+					context.TODO(), hog, metav1.GetOptions{})
+				Expect(apierrors.IsNotFound(err)).To(BeTrue(),
+					"%s was refused at admission but exists anyway", hog)
+				return
+			}
+
 			err := client.CoreV1().Pods(namespace).Delete(
 				context.TODO(), hog, metav1.DeleteOptions{})
 			Expect(err).NotTo(HaveOccurred(), "asking to delete %s", hog)

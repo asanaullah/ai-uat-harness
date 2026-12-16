@@ -46,6 +46,7 @@
               - name: fetch
                 image: "{{ uat_collector_image }}"
                 command: [sleep, infinity]
+                resources: "{{ uat_resource_profiles.collector }}"
                 volumeMounts:
                   - {name: workspace, mountPath: /uat_workspace}
             volumes:

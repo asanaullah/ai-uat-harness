@@ -32,9 +32,12 @@ spec:
 {% if sc.env | default([]) | length > 0 %}
       env: {{ sc.env | uat_env | to_json }}
 {% endif %}
-{% for key in ['ports', 'resources', 'volumeMounts'] if sc[key] is defined and sc[key] %}
+{% for key in ['ports', 'volumeMounts'] if sc[key] is defined and sc[key] %}
       {{ key }}: {{ sc[key] | to_json }}
 {% endfor %}
+{% set _uat_sc_profile = sc.resourceProfile | default('default') %}
+{% set _uat_sc_resources = sc.resources | default(uat_resource_profiles[_uat_sc_profile] | default(uat_resource_profiles['default']), true) %}
+      resources: {{ _uat_sc_resources | to_json }}
 {% endfor %}
 {% endif %}
   containers:
@@ -52,9 +55,7 @@ spec:
 {% if step.readinessProbe | default({}) | length > 0 %}
       readinessProbe: {{ step.readinessProbe | to_json }}
 {% endif %}
-{% if step.resources | default({}) | length > 0 %}
-      resources: {{ step.resources | to_json }}
-{% endif %}
+      resources: {{ _uat_resources | to_json }}
       volumeMounts: {{ _uat_mounts | to_json }}
 {% if step.privileged | default(false) | bool %}
       securityContext: {"privileged": true}

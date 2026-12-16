@@ -55,11 +55,12 @@
                         ports:
                           - containerPort: 8080
                             protocol: TCP
-                        resources:
-                          requests:
-                            nvidia.com/gpu: "{{ serverConfig.gpuCount }}"
-                          limits:
-                            nvidia.com/gpu: "{{ serverConfig.gpuCount }}"
+                        resources: >-
+                          {{ {'requests': {'nvidia.com/gpu': serverConfig.gpuCount},
+                              'limits': {'nvidia.com/gpu': serverConfig.gpuCount}}
+                             | uat_pod_resources('default', uat_resource_profiles,
+                                                 uat_gpu_base_cpu, uat_gpu_cpu_per_gpu,
+                                                 uat_gpu_base_memory, uat_gpu_mem_per_gpu) }}
                         volumeMounts:
                           - name: models
                             mountPath: /models

@@ -158,7 +158,8 @@ func createClaimantVM(name string) {
 							"rng": map[string]interface{}{},
 						},
 						"resources": map[string]interface{}{
-							"requests": map[string]interface{}{"memory": "256Mi"},
+							"requests": map[string]interface{}{"cpu": "100m", "memory": "256Mi"},
+							"limits":   map[string]interface{}{"cpu": "1", "memory": "1Gi"},
 						},
 					},
 					"networks": []interface{}{
@@ -167,7 +168,7 @@ func createClaimantVM(name string) {
 							"multus": map[string]interface{}{"networkName": nadName}},
 					},
 					"volumes": []interface{}{map[string]interface{}{
-						"name": "containerdisk",
+						"name":          "containerdisk",
 						"containerDisk": map[string]interface{}{"image": vmImage},
 					}},
 				},
@@ -342,7 +343,14 @@ var _ = Describe("VM Secondary-Network IPAM", Label("pass-fail"), func() {
 					Image:   "registry.redhat.io/ubi9/ubi-minimal:latest",
 					Command: []string{"sleep", "3600"},
 					Resources: corev1.ResourceRequirements{
-						Requests: corev1.ResourceList{"memory": resource.MustParse("64Mi")},
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("100m"),
+							corev1.ResourceMemory: resource.MustParse("64Mi"),
+						},
+						Limits: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("1"),
+							corev1.ResourceMemory: resource.MustParse("128Mi"),
+						},
 					},
 				}},
 			},

@@ -177,6 +177,67 @@ def uat_active_runs(pods, run_id):
     return sorted(runs)
 
 
+def _uat_deep_merge(base, override):
+    if isinstance(base, dict) and isinstance(override, dict):
+        merged = dict(base)
+        for key, value in override.items():
+            merged[key] = _uat_deep_merge(merged.get(key), value)
+        return merged
+    return override
+
+
+def _uat_gpu_count(resources):
+    count = 0
+    for section in ("requests", "limits"):
+        for name, value in (resources.get(section) or {}).items():
+            if str(name).startswith("nvidia.com/"):
+                try:
+                    count = max(count, int(value))
+                except (TypeError, ValueError):
+                    pass
+    return count
+
+
+def uat_gpu_resources(gpus, base_cpu=2, cpu_per_gpu=2, base_mem=8, mem_per_gpu=8):
+    """CPU and memory for a GPU server pod, scaled by its GPU count."""
+    gpus = int(gpus or 0)
+    cpu = base_cpu + cpu_per_gpu * gpus
+    memory = base_mem + mem_per_gpu * gpus
+    return {
+        "requests": {"cpu": str(cpu), "memory": f"{memory}Gi"},
+        "limits": {"cpu": str(cpu), "memory": f"{memory}Gi"},
+    }
+
+
+def uat_pod_resources(
+    resources=None,
+    profile="default",
+    profiles=None,
+    base_cpu=2,
+    cpu_per_gpu=2,
+    base_mem=8,
+    mem_per_gpu=8,
+):
+    """Merge a test pod's resources with its profile, scaling GPU server pods."""
+    if isinstance(resources, str):
+        try:
+            resources = json.loads(resources)
+        except ValueError:
+            resources = {}
+    resources = resources or {}
+    profiles = profiles or {}
+    if profile == "none":
+        base = {}
+    else:
+        base = profiles.get(profile) or profiles.get("default") or {}
+    gpus = _uat_gpu_count(resources)
+    if gpus:
+        base = _uat_deep_merge(
+            base, uat_gpu_resources(gpus, base_cpu, cpu_per_gpu, base_mem, mem_per_gpu)
+        )
+    return _uat_deep_merge(base, resources)
+
+
 class FilterModule:
     def filters(self):
         return {
@@ -191,4 +252,6 @@ class FilterModule:
             "uat_go_places": uat_go_places,
             "uat_subjects": uat_subjects,
             "uat_active_runs": uat_active_runs,
+            "uat_gpu_resources": uat_gpu_resources,
+            "uat_pod_resources": uat_pod_resources,
         }

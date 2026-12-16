@@ -18,7 +18,7 @@ Platform prerequisites. Checks that must pass before GPU workloads run.
 | [fio](#15-fio) | Storage throughput, IOPS and latency on the results PVC from a pod |
 | [fio-virt](#16-fio-virt) | Storage throughput, IOPS and latency on a PVC attached to a KubeVirt VM as a disk |
 | [rwx](#20-rwx) | Shared filesystem visibility across nodes on the RWX results claim |
-| [negative](#21-negative) | Failure modes: over-requests wait in Pending, deletions complete |
+| [negative](#21-negative) | Failure modes: over-requests are refused with a legible reason, deletions complete |
 | [vm-network](#22-vm-network) | Guest networking: reachability in and out of a KubeVirt VM |
 | [vm-storage](#24-vm-storage) | Guest persistence: a CDI root disk survives a full VM stop and start |
 | [vm-migration](#25-vm-migration) | Live migration: the VM moves nodes without rebooting |
@@ -1195,36 +1195,36 @@ Ported from the [open-science-test-cases](https://github.com/memalhot/open-scien
 
 ### Purpose
 
-This test validates the platform's failure modes. Two pods ask for more than any node has (one for twice the largest node's memory, one for one GPU more than the largest node's count, both derived from the cluster config's inventory so a request that is impossible on one cluster cannot become schedulable on a bigger one) and both must wait in `Pending` with `Unschedulable` as the reason, visible on the pod, instead of being silently queued or failing outright. Deleting them must then complete, rather than leaving them stuck in `Terminating`.
+This test validates the platform's failure modes. Two pods ask for more than any node has (one for twice the largest node's memory, one for one GPU more than the largest node's count, both derived from the cluster config's inventory so a request that is impossible on one cluster cannot become schedulable on a bigger one). A pod must be refused with a legible reason. It may wait in `Pending` with `Unschedulable`, or a ResourceQuota may refuse it at admission. If it is admitted, deleting it must complete rather than leaving it stuck in `Terminating`.
 
 ### Architecture
 
 ```
-memory-hog [Pending, never scheduled]
-gpu-hog [Pending, never scheduled]
+memory-hog [Pending, or refused at admission]
+gpu-hog [Pending, or refused at admission]
     |
 check [pass-fail, ephemeral]
-    reads both pods: phase Pending, PodScheduled False, reason Unschedulable
-    deletes both pods: they disappear
+    for a refused pod: checks the admission error names memory or quota
+    otherwise: checks phase Pending, PodScheduled False, reason Unschedulable, then deletes it
 ```
 
-The GPU taint is tolerated on both pods, so the resource request itself is the only thing keeping them unscheduled.
+The GPU taint is tolerated on both pods, so the resource request itself is the only thing keeping them unscheduled. The 256 GPU quota is above the max+1 request, so the GPU hog reaches the scheduler and stays Pending.
 
 ### Infrastructure
 
 | Name | Image | GPUs | Service | Key config |
 |------|-------|------|---------|------------|
-| memory-hog | `registry.redhat.io/ubi9/ubi:9.8` | none | none | requests 2× the largest node's memory |
+| memory-hog | `registry.redhat.io/ubi9/ubi:9.8` | none | none | requests and limits twice the largest node's memory |
 | gpu-hog | `registry.redhat.io/ubi9/ubi:9.8` | max+1 requested | none | requests one GPU more than the largest node's count |
-| check | `registry.redhat.io/ubi9/ubi:9.8` | none | none | `HOGS`, `READER_TOKEN_FILE` env |
+| check | `registry.redhat.io/ubi9/ubi:9.8` | none | none | `HOGS`, `ADMISSION_ERRORS`, `READER_TOKEN_FILE` env |
 
 ### Pass-fail assertions
 
 For each of the two over-requesting pods:
 
-1. Phase is `Pending` (not `Running`, not `Failed`: the request was neither furtively satisfied nor rejected)
-2. The `PodScheduled` condition is `False` with reason `Unschedulable`, so the failure is legible on the object
-3. After deletion, the pod is gone within two minutes (deletion does not hang in `Terminating`)
+1. If the API refused it at admission, the error names memory, a limit, or a quota, and no pod exists
+2. Otherwise, phase is `Pending` (not `Running`, not `Failed`) and the `PodScheduled` condition is `False` with reason `Unschedulable`
+3. If the pod exists, deletion completes within two minutes (it does not hang in `Terminating`)
 
 ### Prerequisites
 
@@ -1232,7 +1232,7 @@ None beyond pod rights. The check reads and deletes the pods as the reader ident
 
 ### Design rationale
 
-The hogs' requests are derived from the cluster config's node inventory (twice the largest `componentValidation.sanity.memory`, one more than the largest `nvidia.com/gpu` count) and the test fails loudly when a node's memory is not a plain `<number>Gi`, rather than deriving a request that might fit somewhere. Asserting the `Unschedulable` reason, not just the phase, is what makes this a failure-mode test rather than a scheduling one: a platform that hid the reason, or dropped the pod into a silent queue, would fail the second assertion. The check deletes the pods itself so that "deletion completes" is an assertion with a deadline, instead of something teardown does unobserved.
+The hogs' requests are derived from the cluster config's node inventory (twice the largest `componentValidation.sanity.memory`, one more than the largest `nvidia.com/gpu` count) and the test fails loudly when a node's memory is not a plain `<number>Gi`, rather than deriving a request that might fit somewhere. A memory quota can refuse the request before the scheduler sees it, so the check accepts either outcome and requires the reason to be legible. Asserting the `Unschedulable` reason when the pod exists, not just the phase, is what makes this a failure-mode test rather than a scheduling one: a platform that hid the reason, or dropped the pod into a silent queue, would fail that assertion. The check deletes admitted pods itself so that "deletion completes" is an assertion with a deadline, instead of something teardown does unobserved.
 
 
 Ported from the [open-science-test-cases](https://github.com/memalhot/open-science-test-cases) suite, `component-checks/negative-tests.sh`.

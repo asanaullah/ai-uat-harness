@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -221,7 +222,17 @@ chmod 0644 /certs/*`
 						{Name: "SERVER_KEY_B64", Value: base64.StdEncoding.EncodeToString(material.serverKeyPEM)},
 					},
 					SecurityContext: &corev1.SecurityContext{RunAsUser: &zero},
-					VolumeMounts:    []corev1.VolumeMount{{Name: "certs", MountPath: "/certs"}},
+					Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("10m"),
+							corev1.ResourceMemory: resource.MustParse("16Mi"),
+						},
+						Limits: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("100m"),
+							corev1.ResourceMemory: resource.MustParse("64Mi"),
+						},
+					},
+					VolumeMounts: []corev1.VolumeMount{{Name: "certs", MountPath: "/certs"}},
 				}},
 				Containers: []corev1.Container{{
 					Name:    "etcd",
@@ -237,7 +248,17 @@ chmod 0644 /certs/*`
 						"--trusted-ca-file=/certs/ca.crt",
 						"--client-cert-auth=true",
 					},
-					Env:   etcdEnv,
+					Env: etcdEnv,
+					Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("100m"),
+							corev1.ResourceMemory: resource.MustParse("128Mi"),
+						},
+						Limits: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("1"),
+							corev1.ResourceMemory: resource.MustParse("1Gi"),
+						},
+					},
 					Ports: []corev1.ContainerPort{{Name: "client", ContainerPort: 2379}},
 					VolumeMounts: []corev1.VolumeMount{
 						{Name: "certs", MountPath: "/certs"},

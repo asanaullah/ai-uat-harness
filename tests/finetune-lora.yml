@@ -192,6 +192,8 @@
                 memory: 48Gi
                 nvidia.com/gpu: '{{ serverConfig.gpuCount }}'
               limits:
+                cpu: "8"
+                memory: 48Gi
                 nvidia.com/gpu: '{{ serverConfig.gpuCount }}'
           podTemplateOverrides:
             - targetJobs:
