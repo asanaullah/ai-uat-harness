@@ -342,7 +342,7 @@ notebook-server [persistent]
 
 | Name | Image | GPUs | Service | Key config |
 |------|-------|------|---------|------------|
-| notebook-server | `quay.io/jschless/ml-dev-env:pytorch-2.9` | All node GPUs | headless ClusterIP :8888 | `jupyter lab --notebook-dir=/uat_workspace`, no auth, XSRF disabled, `HOME=/tmp` |
+| notebook-server | `ghcr.io/cci-moc/ai-uat-harness-notebook:pytorch-2.9` | All node GPUs | headless ClusterIP :8888 | `jupyter lab --notebook-dir=/uat_workspace`, no auth, XSRF disabled, `HOME=/tmp` |
 | validator | `registry.redhat.io/ubi9/ubi:9.8` | none | none | `SERVER_URL`, `EXPECTED_GPU_COUNT`, `EXPECTED_NVLINK` env |
 
 ### Pass-fail assertions
@@ -356,7 +356,7 @@ notebook-server [persistent]
 
 ### Prerequisites
 
-The `quay.io/jschless/ml-dev-env:pytorch-2.9` image must be accessible from the cluster. At least one GPU must be available for the notebook server to schedule. The cluster spec must include `nvlink` in the node's `componentValidation.sanity` section.
+The `ghcr.io/cci-moc/ai-uat-harness-notebook:pytorch-2.9` image must be accessible from the cluster. At least one GPU must be available for the notebook server to schedule. The cluster spec must include `nvlink` in the node's `componentValidation.sanity` section.
 
 ### Design rationale
 
