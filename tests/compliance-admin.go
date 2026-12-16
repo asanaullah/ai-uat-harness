@@ -1408,6 +1408,96 @@ var _ = Describe("Compliance admin", Label("pass-fail"), func() {
 		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
 	})
 
+	// RHSB-2026-022 / KB 7151037. Under OLMv0 the ACS operator's SecuredCluster
+	// and Central roles aggregate into edit and admin, so a namespace editor can
+	// create a SecuredCluster, and the operator then binds its sensor account to
+	// cluster-wide roles. The rhacs chart's admission policy admits those writes
+	// only from a caller that can already list Secrets and update Deployments
+	// cluster-wide. A missing policy or binding fails; a binding that only audits
+	// or warns is a WARN (the staged state before Deny).
+	It("T-34 only cluster-privileged callers can write SecuredCluster and Central", func() {
+		ctx := context.Background()
+		if _, err := clientset.Discovery().ServerResourcesForGroupVersion("platform.stackrox.io/v1alpha1"); err != nil {
+			if isMissing(err) {
+				Skip("the ACS operator's SecuredCluster CRD is not installed")
+			}
+			Expect(err).NotTo(HaveOccurred())
+		}
+		const name = "rhacs-require-cluster-privileges"
+		polGVR := schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingadmissionpolicies"}
+		bindGVR := schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingadmissionpolicybindings"}
+
+		var failures []string
+		if _, err := dynamicClient.Resource(polGVR).Get(ctx, name, metav1.GetOptions{}); err != nil {
+			if isMissing(err) {
+				failures = append(failures, fmt.Sprintf("ValidatingAdmissionPolicy %s is missing: a namespace edit or admin holder can create a SecuredCluster (RHSB-2026-022)", name))
+			} else {
+				failures = append(failures, fmt.Sprintf("read ValidatingAdmissionPolicy %s: %v", name, err))
+			}
+		} else {
+			binding, err := dynamicClient.Resource(bindGVR).Get(ctx, name, metav1.GetOptions{})
+			switch {
+			case isMissing(err):
+				failures = append(failures, fmt.Sprintf("ValidatingAdmissionPolicyBinding %s is missing: the policy is not enforced or audited", name))
+			case err != nil:
+				failures = append(failures, fmt.Sprintf("read ValidatingAdmissionPolicyBinding %s: %v", name, err))
+			default:
+				actions, _, _ := unstructured.NestedStringSlice(binding.Object, "spec", "validationActions")
+				if hasString(actions, "Deny") {
+					fmt.Printf("PASS %s denies writes from callers without cluster-wide Secrets list and Deployments update (%s)\n", name, strings.Join(actions, " "))
+				} else {
+					fmt.Printf("WARN %s does not deny (%s): writes are only recorded\n", name, strings.Join(actions, " "))
+				}
+			}
+		}
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
+	// The ACS operator marks a SecuredCluster or Central it finds unsafe tainted
+	// (Tainted=True, reason UnsafeRBAC) and refuses to reconcile it, so nothing
+	// is deployed and the cluster never registers. It checks only a new
+	// resource, which is what a fresh registration looks like while the default
+	// edit or admin ClusterRole can create a SecuredCluster.
+	It("T-35 no SecuredCluster or Central is tainted", func() {
+		ctx := context.Background()
+		if _, err := clientset.Discovery().ServerResourcesForGroupVersion("platform.stackrox.io/v1alpha1"); err != nil {
+			if isMissing(err) {
+				Skip("the ACS operator's SecuredCluster CRD is not installed")
+			}
+			Expect(err).NotTo(HaveOccurred())
+		}
+		check := []struct {
+			gvr  schema.GroupVersionResource
+			name string
+			kind string
+		}{
+			{schema.GroupVersionResource{Group: "platform.stackrox.io", Version: "v1alpha1", Resource: "securedclusters"}, "stackrox-secured-cluster-services", "SecuredCluster"},
+		}
+		if !isHostedCluster {
+			check = append(check, struct {
+				gvr  schema.GroupVersionResource
+				name string
+				kind string
+			}{schema.GroupVersionResource{Group: "platform.stackrox.io", Version: "v1alpha1", Resource: "centrals"}, "stackrox-central-services", "Central"})
+		}
+
+		var failures []string
+		for _, c := range check {
+			obj, err := dynamicClient.Resource(c.gvr).Namespace("stackrox").Get(ctx, c.name, metav1.GetOptions{})
+			switch {
+			case isMissing(err):
+				fmt.Printf("INFO no %s %s (T-05 reports that)\n", c.kind, c.name)
+			case err != nil:
+				failures = append(failures, fmt.Sprintf("read %s %s: %v", c.kind, c.name, err))
+			case conditionStatus(obj.Object, "Tainted") == "True":
+				failures = append(failures, fmt.Sprintf("%s %s is tainted: the default edit or admin ClusterRole can create a SecuredCluster (RHSB-2026-022)", c.kind, c.name))
+			default:
+				fmt.Printf("PASS %s %s is not tainted\n", c.kind, c.name)
+			}
+		}
+		Expect(failures).To(BeEmpty(), strings.Join(failures, "\n"))
+	})
+
 	It("T-14 etcd backups are running", func() {
 		if isHostedCluster {
 			Skip("hosted cluster: etcd runs on the hub; backups are checked there")
