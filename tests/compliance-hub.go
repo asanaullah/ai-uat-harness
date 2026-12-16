@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"gopkg.in/yaml.v3"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -72,6 +73,45 @@ var _ = BeforeSuite(func() {
 	}
 	fmt.Println("not a hub: no HostedCluster API")
 })
+
+// collectorRestartResult rates the restarts of an audit ClusterLogForwarder's
+// collector pods. A container that restarted in the last hour counts; older
+// restarts are ignored. One or two such restarts WARN, three or more on a
+// container FAIL. The same function is in compliance-admin.go (T-22): each
+// test is compiled from its own file, so they cannot share it. Change both.
+func collectorRestartResult(clf string, pods []corev1.Pod) (string, string) {
+	recentPods := map[string]bool{}
+	containers := 0
+	worst := int32(0)
+	for _, pod := range pods {
+		for _, cs := range pod.Status.ContainerStatuses {
+			term := cs.LastTerminationState.Terminated
+			if cs.RestartCount == 0 || term == nil || time.Since(term.FinishedAt.Time) >= time.Hour {
+				continue
+			}
+			recentPods[pod.Name] = true
+			containers++
+			if cs.RestartCount > worst {
+				worst = cs.RestartCount
+			}
+		}
+	}
+	names := make([]string, 0, len(recentPods))
+	for name := range recentPods {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	switch {
+	case containers == 0:
+		return "PASS", fmt.Sprintf("the %d %s collector pod(s) have not restarted in the last hour", len(pods), clf)
+	case worst >= 3:
+		return "FAIL", fmt.Sprintf("%d of %d %s collector pod(s) restarted in the last hour (%d container(s)), up to %d restarts on one container (%s): audit events may not be forwarded",
+			len(names), len(pods), clf, containers, worst, strings.Join(names, " "))
+	default:
+		return "WARN", fmt.Sprintf("%d of %d %s collector pod(s) restarted in the last hour (%d container(s)) (%s)",
+			len(names), len(pods), clf, containers, strings.Join(names, " "))
+	}
+}
 
 func hubClusterNames() []string {
 	out := make([]string, 0, len(hubClusters))
@@ -373,6 +413,8 @@ var _ = Describe("Compliance hub", Label("pass-fail"), func() {
 				continue
 			}
 			Expect(err).NotTo(HaveOccurred(), "list ClusterLogForwarders (%s)", group)
+			// Both group versions can exist: take the first one that has
+			// the audit input, not just the first that lists.
 			for _, item := range list.Items {
 				pipelines, _, _ := unstructured.NestedSlice(item.Object, "spec", "pipelines")
 				for _, raw := range pipelines {
@@ -385,7 +427,9 @@ var _ = Describe("Compliance hub", Label("pass-fail"), func() {
 					}
 				}
 			}
-			break
+			if clfName != "" {
+				break
+			}
 		}
 		if clfName == "" {
 			Fail("no ClusterLogForwarder with the audit input on the hub")
@@ -403,28 +447,10 @@ var _ = Describe("Compliance hub", Label("pass-fail"), func() {
 			fmt.Printf("INFO no collector pods found for %s: restarts not checked\n", clfName)
 			return
 		}
-		var recent []string
-		worst := int32(0)
-		for _, pod := range collectors.Items {
-			for _, cs := range pod.Status.ContainerStatuses {
-				term := cs.LastTerminationState.Terminated
-				if cs.RestartCount == 0 || term == nil || time.Since(term.FinishedAt.Time) >= time.Hour {
-					continue
-				}
-				recent = append(recent, pod.Name)
-				if cs.RestartCount > worst {
-					worst = cs.RestartCount
-				}
-			}
+		level, msg := collectorRestartResult(clfName, collectors.Items)
+		if level == "FAIL" {
+			Fail(msg)
 		}
-		switch {
-		case len(recent) == 0:
-			fmt.Printf("PASS the %d %s collector pod(s) have not restarted in the last hour\n", len(collectors.Items), clfName)
-		case worst >= 3:
-			Fail(fmt.Sprintf("%d of %d %s collector pod(s) restarted in the last hour, up to %d restarts each (%s): audit events may not be forwarded",
-				len(recent), len(collectors.Items), clfName, worst, strings.Join(recent, " ")))
-		default:
-			fmt.Printf("WARN %d of %d %s collector pod(s) restarted in the last hour (%s)\n", len(recent), len(collectors.Items), clfName, strings.Join(recent, " "))
-		}
+		fmt.Printf("%s %s\n", level, msg)
 	})
 })
