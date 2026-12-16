@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -351,6 +352,79 @@ var _ = Describe("Compliance hub", Label("pass-fail"), func() {
 			fmt.Printf("WARN hub has multiple default StorageClasses: %s\n", strings.Join(defaults, ", "))
 		default:
 			fmt.Printf("PASS hub default StorageClass %s\n", defaults[0])
+		}
+	})
+
+	It("H-09 audit collectors have not kept restarting", func() {
+		ctx := context.Background()
+		loggingNS := "openshift-logging"
+		// Ready says nothing about the collector pods. On 2026-12-06 all six
+		// on the hub kept exiting (Vector BufferTooSmall, MOC-issues #880)
+		// while the ClusterLogForwarder stayed Ready. Each exit is a window in
+		// which audit events may not leave the node. A restart in the last
+		// hour WARNs; three or more restarts on a container with the latest
+		// in that hour FAILs. Older restarts are ignored. The same check runs
+		// in compliance-admin.go (T-22) for a cluster that is not a hub.
+		var clfName string
+		for _, group := range []string{"observability.openshift.io", "logging.openshift.io"} {
+			gvr := schema.GroupVersionResource{Group: group, Version: "v1", Resource: "clusterlogforwarders"}
+			list, err := hubDynamicClient.Resource(gvr).Namespace(loggingNS).List(ctx, metav1.ListOptions{})
+			if isMissingHub(err) {
+				continue
+			}
+			Expect(err).NotTo(HaveOccurred(), "list ClusterLogForwarders (%s)", group)
+			for _, item := range list.Items {
+				pipelines, _, _ := unstructured.NestedSlice(item.Object, "spec", "pipelines")
+				for _, raw := range pipelines {
+					pipeline, _ := raw.(map[string]interface{})
+					refs, _, _ := unstructured.NestedStringSlice(pipeline, "inputRefs")
+					for _, ref := range refs {
+						if ref == "audit" && clfName == "" {
+							clfName = item.GetName()
+						}
+					}
+				}
+			}
+			break
+		}
+		if clfName == "" {
+			Fail("no ClusterLogForwarder with the audit input on the hub")
+		}
+		collectors, err := hubClientset.CoreV1().Pods(loggingNS).List(ctx, metav1.ListOptions{
+			LabelSelector: "app.kubernetes.io/instance=" + clfName,
+		})
+		switch {
+		case apierrors.IsForbidden(err):
+			fmt.Println("SKIP collector restart check: pods are not listable in openshift-logging")
+			return
+		case err != nil:
+			Fail(fmt.Sprintf("list collector pods: %v", err))
+		case len(collectors.Items) == 0:
+			fmt.Printf("INFO no collector pods found for %s: restarts not checked\n", clfName)
+			return
+		}
+		var recent []string
+		worst := int32(0)
+		for _, pod := range collectors.Items {
+			for _, cs := range pod.Status.ContainerStatuses {
+				term := cs.LastTerminationState.Terminated
+				if cs.RestartCount == 0 || term == nil || time.Since(term.FinishedAt.Time) >= time.Hour {
+					continue
+				}
+				recent = append(recent, pod.Name)
+				if cs.RestartCount > worst {
+					worst = cs.RestartCount
+				}
+			}
+		}
+		switch {
+		case len(recent) == 0:
+			fmt.Printf("PASS the %d %s collector pod(s) have not restarted in the last hour\n", len(collectors.Items), clfName)
+		case worst >= 3:
+			Fail(fmt.Sprintf("%d of %d %s collector pod(s) restarted in the last hour, up to %d restarts each (%s): audit events may not be forwarded",
+				len(recent), len(collectors.Items), clfName, worst, strings.Join(recent, " ")))
+		default:
+			fmt.Printf("WARN %d of %d %s collector pod(s) restarted in the last hour (%s)\n", len(recent), len(collectors.Items), clfName, strings.Join(recent, " "))
 		}
 	})
 })
