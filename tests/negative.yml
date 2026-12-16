@@ -92,6 +92,9 @@
           vars:
             step:
               name: memory-hog
+              # A quota can refuse this pod at admission. That is a valid
+              # outcome, and the check reads the refusal below.
+              allowCreateFailure: true
               resourceConfig:
                 apiVersion: v1
                 kind: Pod
@@ -109,6 +112,9 @@
                         requests:
                           memory: "{{ impossible_memory }}"
                           cpu: "1"
+                        limits:
+                          memory: "{{ impossible_memory }}"
+                          cpu: "2"
 
         - name: gpu-hog
           ansible.builtin.include_role:
@@ -116,6 +122,7 @@
           vars:
             step:
               name: gpu-hog
+              allowCreateFailure: true
               resourceConfig:
                 apiVersion: v1
                 kind: Pod
@@ -134,9 +141,11 @@
                         requests:
                           nvidia.com/gpu: "{{ impossible_gpus }}"
                           memory: 1Gi
+                          cpu: 100m
                         limits:
                           nvidia.com/gpu: "{{ impossible_gpus }}"
                           memory: 1Gi
+                          cpu: "1"
 
         - name: check
           ansible.builtin.include_role:
@@ -149,6 +158,8 @@
               env:
                 - name: HOGS
                   value: '{{ resources["memory-hog"].name }},{{ resources["gpu-hog"].name }}'
+                - name: ADMISSION_ERRORS
+                  value: '{{ uat_seq_admission_errors | to_json }}'
                 - name: READER_TOKEN_FILE
                   value: /var/run/secrets/uat-reader/token
               volumes:

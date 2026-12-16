@@ -1,0 +1,64 @@
+# Assisted by Claude Code
+- name: Pull one batch of images
+  block:
+    - name: Start a pod per node and image in this batch
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: "prewarm-n{{ item.0.0 }}-i{{ item.1.0 }}"
+            namespace: "{{ uat_namespace }}"
+            labels:
+              app: image-prewarm
+              uat/node: "{{ item.0.1 }}"
+            annotations:
+              uat/image: "{{ item.1.1 }}"
+          spec:
+            restartPolicy: Never
+            nodeSelector: "{{ {uat_node_selector_key: item.0.1} }}"
+            tolerations: "{{ uat_tolerations }}"
+            containers:
+              - name: prewarm
+                image: "{{ item.1.1 }}"
+                command: ["true"]
+                resources: "{{ uat_resource_profiles.prewarm }}"
+      loop: "{{ _uat_batch }}"
+      loop_control:
+        label: "{{ item.0.1 }} {{ item.1.1 }}"
+
+    - name: Wait until every image in this batch has pulled or failed
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ uat_namespace }}"
+        label_selectors:
+          - "{{ uat_prewarm_label }}"
+      register: _uat_prewarm
+      until: _uat_prewarm.resources | uat_pulling | length == 0
+      retries: "{{ ((uat_prewarm_timeout | int) / 10) | round(0, 'ceil') | int }}"
+      delay: 10
+      failed_when: false
+
+    - name: Report the result of this batch
+      ansible.builtin.debug:
+        msg:
+          still_pulling: "{{ _uat_prewarm.resources | uat_pulling }}"
+          failed_to_pull: "{{ _uat_prewarm.resources | uat_pull_failed }}"
+
+    - name: Fail when an image in this batch did not pull
+      ansible.builtin.fail:
+        msg: "Not cached: {{ (_uat_prewarm.resources | uat_pull_failed) + (_uat_prewarm.resources | uat_pulling) }}"
+      when: (_uat_prewarm.resources | uat_pull_failed) | length > 0 or (_uat_prewarm.resources | uat_pulling) | length > 0
+
+  always:
+    - name: Delete the prewarm pods
+      kubernetes.core.k8s:
+        state: absent
+        kind: Pod
+        namespace: "{{ uat_namespace }}"
+        label_selectors:
+          - "{{ uat_prewarm_label }}"
+        delete_all: true
+        wait: true
+      failed_when: false

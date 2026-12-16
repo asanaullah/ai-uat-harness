@@ -147,6 +147,7 @@ var _ = Describe("FIPS image scan", Label("pass-fail"), func() {
 							corev1.ResourceMemory: resourceMustParse("4Gi"),
 						},
 						Limits: corev1.ResourceList{
+							corev1.ResourceCPU:    resourceMustParse("2"),
 							corev1.ResourceMemory: resourceMustParse("8Gi"),
 						},
 					},

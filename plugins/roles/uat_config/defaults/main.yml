@@ -7,6 +7,98 @@ uat_tolerations:
     operator: Exists
     effect: NoSchedule
 
+# Defaults for pods that do not declare CPU and memory themselves. A test can
+# choose another profile with resourceProfile, or override resources directly.
+uat_resource_profiles:
+  default:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 2, memory: 2Gi}
+  checker:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 1, memory: 1Gi}
+  network:
+    requests: {cpu: 16, memory: 32Gi}
+    limits: {cpu: 16, memory: 32Gi}
+  storage:
+    requests: {cpu: 16, memory: 32Gi}
+    limits: {cpu: 16, memory: 32Gi}
+  builder:
+    requests: {cpu: 4, memory: 8Gi}
+    limits: {cpu: 8, memory: 8Gi}
+  collector:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 1, memory: 1Gi}
+  model-downloader:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: 2, memory: 2Gi}
+  prewarm:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+
+# Hard limits for the harness namespaces. They cover the largest test plus the
+# builder that stays for the run. A cluster can override them in its inventory.
+uat_quota:
+  project:
+    requests_cpu: "48"
+    requests_memory: "112Gi"
+    limits_cpu: "48"
+    limits_memory: "128Gi"
+    pods: "30"
+    requests_storage: "350Gi"
+    persistentvolumeclaims: "10"
+    services: "10"
+  peer:
+    requests_cpu: "24"
+    requests_memory: "64Gi"
+    limits_cpu: "32"
+    limits_memory: "80Gi"
+    pods: "20"
+    requests_storage: "160Gi"
+    persistentvolumeclaims: "5"
+    services: "10"
+  runner:
+    requests_cpu: "4"
+    requests_memory: "8Gi"
+    limits_cpu: "12"
+    limits_memory: "16Gi"
+    pods: "15"
+    requests_storage: "260Gi"
+    persistentvolumeclaims: "2"
+    services: "5"
+  admin:
+    requests_cpu: "8"
+    requests_memory: "16Gi"
+    limits_cpu: "16"
+    limits_memory: "32Gi"
+    pods: "15"
+    requests_storage: "110Gi"
+    persistentvolumeclaims: "2"
+    services: "5"
+  admin_runner:
+    requests_cpu: "4"
+    requests_memory: "8Gi"
+    limits_cpu: "12"
+    limits_memory: "16Gi"
+    pods: "15"
+    requests_storage: "260Gi"
+    persistentvolumeclaims: "2"
+    services: "5"
+
+# High enough that no test can exhaust it. The negative GPU test asks for one
+# more GPU than a node has, so it must stay below this quota and stay Pending.
+uat_quota_gpu: "256"
+# Extended resource names to cap. Container-mode clusters advertise
+# nvidia.com/gpu. A vm-passthrough cluster can add its device-specific name.
+uat_quota_gpu_resource_names:
+  - nvidia.com/gpu
+
+# A GPU server pod gets CPU and memory from the GPUs it requests, unless the
+# test sets them explicitly. These values can be overridden per cluster.
+uat_gpu_base_cpu: 2
+uat_gpu_cpu_per_gpu: 2
+uat_gpu_base_memory: 8
+uat_gpu_mem_per_gpu: 8
+
 uat_builder_image: registry.access.redhat.com/ubi9/go-toolset:1.26
 uat_ginkgo_version: v2.32.0
 uat_collector_image: registry.access.redhat.com/ubi9/python-311:latest
@@ -16,6 +108,7 @@ uat_pushgateway_url: "http://uat-pushgateway.uat-runner.svc:9091"
 uat_build_timeout: 1800
 uat_collect_timeout: 600
 uat_deploy_timeout: 600
+uat_prewarm_batch_size: 10
 uat_default_timeout: 600
 uat_delete_timeout: 300
 uat_poll_interval: 10

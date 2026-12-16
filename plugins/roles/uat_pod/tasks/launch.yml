@@ -33,6 +33,14 @@
     _uat_env: >-
       {{ step.env | default([]) | uat_env([{'name': 'RESULTS_DIR', 'value': '/uat_workspace'}]
                                           if (step.labelFilter | default('')) | length > 0 else []) }}
+    _uat_resources: >-
+      {{ (step.resources | default({}))
+         | uat_pod_resources(step.resourceProfile | default('default'),
+                             uat_resource_profiles,
+                             uat_gpu_base_cpu,
+                             uat_gpu_cpu_per_gpu,
+                             uat_gpu_base_memory,
+                             uat_gpu_mem_per_gpu) }}
     _uat_mounts: >-
       {{ [{'name': 'workspace', 'mountPath': '/uat_workspace',
            'subPath': _uat_store.basePath ~ '/' ~ uat_run_id ~ '/' ~ _uat_dir},

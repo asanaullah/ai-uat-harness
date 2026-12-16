@@ -65,7 +65,7 @@
   rescue:
     - name: Note the error
       ansible.builtin.set_fact:
-        _uat_status: error
+        _uat_status: "{{ 'rejected' if step.allowCreateFailure | default(false) | bool else 'error' }}"
         _uat_reason: "{{ ansible_failed_result.msg | default('') | string | truncate(500) }}"
 
 - name: "Record {{ _uat_dir }}"
@@ -99,6 +99,11 @@
            'duration_s': ((now().timestamp() - (_uat_t0 | float)) | round(1)),
            'logs': 'logs/' ~ _uat_dir
          } | to_nice_json }}
+
+- name: "Remember the admission error of {{ _uat_dir }}"
+  ansible.builtin.set_fact:
+    uat_seq_admission_errors: "{{ uat_seq_admission_errors | combine({_uat_name: _uat_reason}) }}"
+  when: _uat_status == 'rejected'
 
 - name: "Stop after {{ _uat_dir }} {{ _uat_status }}"
   ansible.builtin.fail:

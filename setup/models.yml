@@ -52,6 +52,7 @@
             containers:
               - name: model-downloader
                 image: "{{ uat_models_image }}"
+                resources: "{{ uat_resource_profiles['model-downloader'] }}"
                 command: [sh, -c, "{{ uat_models_script }}"]
                 volumeMounts:
                   - {name: models, mountPath: /models}
@@ -93,6 +94,9 @@
                 domain:
                   cpu: {cores: 4}
                   memory: {guest: 8Gi}
+                  resources:
+                    requests: {cpu: 4, memory: 10Gi}
+                    limits: {cpu: 4, memory: 10Gi}
                   devices:
                     rng: {}
                     disks:

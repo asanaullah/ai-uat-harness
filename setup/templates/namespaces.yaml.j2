@@ -401,3 +401,40 @@ roleRef:
   name: uat-scheduler-role
   apiGroup: rbac.authorization.k8s.io
 {% endif %}
+{% for ns in all_namespaces %}
+{% set _q = uat_quota.project if ns == uat_namespace
+            else (uat_quota.runner if runner_ns and ns == runner_ns else uat_quota.peer) %}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: uat-quota
+  namespace: {{ ns }}
+spec:
+  hard:
+    requests.cpu: {{ _q.requests_cpu | to_json }}
+    requests.memory: {{ _q.requests_memory | to_json }}
+    limits.cpu: {{ _q.limits_cpu | to_json }}
+    limits.memory: {{ _q.limits_memory | to_json }}
+    pods: {{ _q.pods | to_json }}
+    requests.storage: {{ _q.requests_storage | to_json }}
+    persistentvolumeclaims: {{ _q.persistentvolumeclaims | to_json }}
+    services: {{ _q.services | to_json }}
+{% if ns != runner_ns %}
+{% for resource in uat_quota_gpu_resource_names %}
+    requests.{{ resource }}: {{ uat_quota_gpu | to_json }}
+{% endfor %}
+{% endif %}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: uat-defaults
+  namespace: {{ ns }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 100m, memory: 128Mi}
+      # Operator pods, such as CDI importers, need more than the test profile.
+      default: {cpu: "2", memory: 8Gi}
+{% endfor %}

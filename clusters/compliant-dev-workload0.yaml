@@ -26,6 +26,11 @@ all:
       serviceAccount: uat-runner-sa
       pvc: uat-runner-storage
 
+    # The workers advertise the H100 device resource, not nvidia.com/gpu.
+    uat_quota_gpu_resource_names:
+      - nvidia.com/gpu
+      - nvidia.com/GH100_H100_SXM5_80GB
+
   children:
     uat_nodes:
       vars:

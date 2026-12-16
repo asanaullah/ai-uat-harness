@@ -11,6 +11,7 @@
     namespace: "{{ uat_namespace }}"
     uat_step_counter: 0
     uat_seq_objects: []
+    uat_seq_admission_errors: {}
     uat_seq_failed: false
     uat_seq_t0: "{{ now().timestamp() }}"
     uat_seq_started: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"

@@ -22,7 +22,7 @@ Each test can have an adapter at `tests/<test>.py`. `analyze.py` runs the adapte
 | kserve | - | - |
 | llm-d-local | NVLink KV transfer median GB/s against the node's nvlinkP2pBandwidth, plus sweep TTFT, TPOT, throughput and request latency | Below 66% of the configured NVLink ceiling is a failure. Over 10% drift from both previous runs is a warning. A GPU split change is info. The sweep uses 20% for latency and 15% for throughput |
 | metrics-isolation | Per namespace, own metrics readable and peer metrics refused on both ports | A failed check is a failure. A step with no failures is a pass |
-| negative | Over-requests wait in Pending with a legible reason, deletions complete cleanly | A failed check is a failure. A step with no failures is a pass |
+| negative | Over-requests are refused with a legible reason, and admitted pods delete cleanly | A failed check is a failure. A step with no failures is a pass |
 | peer-load-high | Per node and load profile under high neighbor load, TTFT, TPOT, total and output throughput, request latency | Over 20% drift for TTFT, TPOT and latency, or 15% for throughput, from both previous runs is a warning. A failed step is a failure |
 | peer-load-low | Per node and load profile under low neighbor load, TTFT, TPOT, total and output throughput, request latency | Over 20% drift for TTFT, TPOT and latency, or 15% for throughput, from both previous runs is a warning. A failed step is a failure |
 | ping | Own service reachable, peer service unreachable by short name and FQDN | A failed check is a failure. A step with no failures is a pass |

@@ -38,6 +38,7 @@
           - name: builder
             image: "{{ uat_builder_image }}"
             command: [sleep, infinity]
+            resources: "{{ uat_resource_profiles.builder }}"
             volumeMounts:
               - name: workspace
                 mountPath: /uat_workspace
