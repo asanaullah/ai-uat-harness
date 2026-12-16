@@ -16,3 +16,10 @@ all:
       namespace: uat-admin-runner
       serviceAccount: uat-admin-runner-sa
       pvc: uat-admin-runner-storage
+    uat_compliance:
+      operatorFipsAccepted:
+        cluster-observability-operator: "images pass check-payload; CSV flag wrong"
+        portworx-operator: "vendor gap: Pure's tentative FIPS PX-CSI is 1H2027"
+        gpu-operator-certified: "under review: ask NVIDIA"
+        patch-operator: "under review; Patches can become ACM ConfigurationPolicies"
+        group-sync-operator: "not needed on compliant hubs; runs only on oac-dev-infra"
